@@ -1,0 +1,90 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="quadrotor">
+    <!-- 物理常數設定 -->
+    <xacro:property name="mass" value="1.0" />
+    <xacro:property name="arm_length" value="0.25" />
+    <xacro:property name="body_height" value="0.1" />
+    
+    <!-- 基礎機身 (Base Link) -->
+    <link name="base_link">
+        <visual>
+            <geometry><box size="${arm_length*2} ${arm_length*2} ${body_height}"/></geometry>
+            <material name="blue"><color rgba="0 0 1 1"/></material>
+        </visual>
+        <collision>
+            <geometry><box size="${arm_length*2} ${arm_length*2} ${body_height}"/></geometry>
+        </collision>
+        <inertial>
+            <mass value="${mass}"/>
+            <inertia ixx="${mass / 12.0 * (arm_length*arm_length + body_height*body_height)}" ixy="0.0" ixz="0.0"
+                     iyy="${mass / 12.0 * (arm_length*arm_length + body_height*body_height)}" iyz="0.0"
+                     izz="${mass / 12.0 * (arm_length*arm_length + arm_length*arm_length)}"/>
+        </inertial>
+    </link>
+
+    <!-- 定義 4 個螺旋槳的巨集 (Macro) -->
+    <xacro:macro name="propeller" params="name x y">
+        <link name="${name}_link">
+            <visual>
+                <geometry><cylinder radius="0.1" length="0.02"/></geometry>
+            </visual>
+            <inertial>
+                <mass value="0.05"/>
+                <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0002"/>
+            </inertial>
+        </link>
+        <joint name="${name}_joint" type="continuous">
+            <parent link="base_link"/>
+            <child link="${name}_link"/>
+            <origin xyz="${x} ${y} 0.06" rpy="0 0 0"/>
+            <axis xyz="0 0 1"/>
+        </joint>
+    </xacro:macro>
+
+    <!-- 生成 4 個螺旋槳 -->
+    <xacro:propeller name="rotor_0" x="${arm_length}" y="${arm_length}" />
+    <xacro:propeller name="rotor_1" x="-${arm_length}" y="${arm_length}" />
+    <xacro:propeller name="rotor_2" x="-${arm_length}" y="-${arm_length}" />
+    <xacro:propeller name="rotor_3" x="${arm_length}" y="-${arm_length}" />
+
+    <!-- ROS 2 Control 馬達控制介面 -->
+    <ros2_control name="QuadrotorControl" type="system">
+        <hardware>
+            <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+        </hardware>
+        <xacro:macro name="motor_control" params="name">
+            <joint name="${name}_joint">
+                <command_interface name="velocity" />
+                <state_interface name="velocity" />
+                <state_interface name="position" />
+            </joint>
+        </xacro:macro>
+        <xacro:motor_control name="rotor_0" />
+        <xacro:motor_control name="rotor_1" />
+        <xacro:motor_control name="rotor_2" />
+        <xacro:motor_control name="rotor_3" />
+    </ros2_control>
+    
+   
+    <!-- Gazebo 物理推進器外掛 (將訊號轉化為真實升力) -->
+    <xacro:macro name="gazebo_thruster" params="name">
+        <gazebo>
+            <plugin filename="gz-sim-thruster-system" name="gz::sim::systems::Thruster">
+                <joint_name>${name}_joint</joint_name>
+                <!-- 暴力放大推力係數，確保產生的總升力絕對大於機身重力 -->
+                <thrust_coefficient>15.0</thrust_coefficient>
+                <fluid_density>1.204</fluid_density>
+                <propeller_diameter>0.2</propeller_diameter>
+                <velocity_control>false</velocity_control>
+                <!-- 強制指定一個單純的接收頻道 -->
+                <topic>/cmd_thrust_${name}</topic>
+            </plugin>
+        </gazebo>
+    </xacro:macro>
+
+    <!-- 掛載四顆馬達 -->
+    <xacro:gazebo_thruster name="rotor_0" />
+    <xacro:gazebo_thruster name="rotor_1" />
+    <xacro:gazebo_thruster name="rotor_2" />
+    <xacro:gazebo_thruster name="rotor_3" />
+</robot>
