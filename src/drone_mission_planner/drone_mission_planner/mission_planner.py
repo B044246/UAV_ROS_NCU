@@ -2,26 +2,51 @@ import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Twist
 
+from nav_msgs.msg import Odometry
+
 class MissionPlanner(Node):
     def __init__(self):
         super().__init__('mission_planner')
         # 建立發布器，準備傳送控制訊號給 C++ 底層
         self.cmd_pub = self.create_publisher(Twist, '/cmd_attitude', 10)
         
-        # 建立一個計時器，每 0.1 秒 (10Hz) 呼叫一次 timer_callback
-        self.timer = self.create_timer(0.1, self.timer_callback)
-        self.get_logger().info("Python 導航大腦已啟動，開始發送持續起飛指令！")
+        # 訂閱真實里程計獲取無人機高度與垂直速度
+        self.odom_sub = self.create_subscription(
+            Odometry, '/odom', self.odom_callback, 10)
+        
+        self.current_z = 0.0
+        self.current_vz = 0.0
+        self.target_z = 2.0  # 目標起飛並懸停於 2.0 公尺
+        self.has_odom = False
+        
+        # 建立一個計時器，每 0.05 秒 (20Hz) 呼叫一次 timer_callback
+        self.timer = self.create_timer(0.05, self.timer_callback)
+        self.get_logger().info("Python 導航大腦已啟動，目標高度: 2.0 公尺！")
+
+    def odom_callback(self, msg):
+        self.has_odom = True
+        self.current_z = msg.pose.pose.position.z
+        self.current_vz = msg.twist.twist.linear.z
 
     def timer_callback(self):
         msg = Twist()
-        # Z 軸線性數值我們用來當作「總推力 (Thrust)」
-        # 設定為 15.0 (大於重力 9.81 才能升空)
-        msg.linear.z = 15.0 
+        # 機身總重約 11.77 N (質量 1.2 kg)
+        hover_thrust = 11.77
         
-        # 設定姿態角 (Euler Angles)
-        msg.angular.x = 0.0  # 滾轉 Roll
-        msg.angular.y = 0.0  # 俯仰 Pitch
-        msg.angular.z = 0.0  # 偏航 Yaw
+        if not self.has_odom:
+            # 尚未收到里程計前維持地面待機 (推力為 0)
+            msg.linear.z = 0.0
+        else:
+            # 高度 PD 控制器 (P=5.0, D=3.5) 實現平穩起飛並精準懸停於目標高度
+            z_err = self.target_z - self.current_z
+            thrust = hover_thrust + (5.0 * z_err) - (3.5 * self.current_vz)
+            # 限制推力範圍 (8.0N ~ 16.0N)，平穩升空不超調
+            msg.linear.z = max(8.0, min(16.0, thrust))
+        
+        # 設定目標姿態角 (保持水平懸停)
+        msg.angular.x = 0.0  # 滾轉 Roll (0.0 rad)
+        msg.angular.y = 0.0  # 俯仰 Pitch (0.0 rad)
+        msg.angular.z = 0.0  # 偏航 Yaw Rate (0.0 rad/s)
         
         # 發送訊號
         self.cmd_pub.publish(msg)

@@ -24,7 +24,7 @@ setup(
     },  
     entry_points={
         'console_scripts': [
-            'mission_planner.py = drone_mission_planner.mission_planner:main',
+            'mission_planner = drone_mission_planner.mission_planner:main',
             'motor_bridge = drone_mission_planner.motor_bridge:main'
         ],
     },

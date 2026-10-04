@@ -1,4 +1,0 @@
-source;share/native_drone_core/local_setup.bash
-source;share/native_drone_core/local_setup.dsv
-source;share/native_drone_core/local_setup.sh
-source;share/native_drone_core/local_setup.zsh

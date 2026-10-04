@@ -1,1 +1,0 @@
-/workspace/src/drone_description/launch/sim.launch.py
