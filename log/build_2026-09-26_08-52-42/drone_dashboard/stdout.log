@@ -1,0 +1,17 @@
+-- Install configuration: ""
+-- Execute custom install script
+-- Up-to-date symlink: /workspace/install/drone_dashboard/share/ament_index/resource_index/package_run_dependencies/drone_dashboard
+-- Up-to-date symlink: /workspace/install/drone_dashboard/share/ament_index/resource_index/parent_prefix_path/drone_dashboard
+-- Up-to-date symlink: /workspace/install/drone_dashboard/share/drone_dashboard/environment/ament_prefix_path.sh
+-- Up-to-date symlink: /workspace/install/drone_dashboard/share/drone_dashboard/environment/ament_prefix_path.dsv
+-- Up-to-date symlink: /workspace/install/drone_dashboard/share/drone_dashboard/environment/path.sh
+-- Up-to-date symlink: /workspace/install/drone_dashboard/share/drone_dashboard/environment/path.dsv
+-- Up-to-date symlink: /workspace/install/drone_dashboard/share/drone_dashboard/local_setup.bash
+-- Up-to-date symlink: /workspace/install/drone_dashboard/share/drone_dashboard/local_setup.sh
+-- Up-to-date symlink: /workspace/install/drone_dashboard/share/drone_dashboard/local_setup.zsh
+-- Up-to-date symlink: /workspace/install/drone_dashboard/share/drone_dashboard/local_setup.dsv
+-- Symlinking: /workspace/install/drone_dashboard/share/drone_dashboard/package.dsv
+-- Up-to-date symlink: /workspace/install/drone_dashboard/share/ament_index/resource_index/packages/drone_dashboard
+-- Up-to-date symlink: /workspace/install/drone_dashboard/share/drone_dashboard/cmake/drone_dashboardConfig.cmake
+-- Up-to-date symlink: /workspace/install/drone_dashboard/share/drone_dashboard/cmake/drone_dashboardConfig-version.cmake
+-- Up-to-date symlink: /workspace/install/drone_dashboard/share/drone_dashboard/package.xml

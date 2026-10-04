@@ -1,0 +1,3 @@
+[console_scripts]
+mission_planner.py = drone_mission_planner.mission_planner:main
+motor_bridge = drone_mission_planner.motor_bridge:main

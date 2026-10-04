@@ -1,0 +1,23 @@
+[1.022s] Invoking command in '/workspace/build/native_drone_core': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --build /workspace/build/native_drone_core -- -j12 -l12
+[1.476s] [100%] Built target flight_controller_node
+[2.148s] Invoked command in '/workspace/build/native_drone_core' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --build /workspace/build/native_drone_core -- -j12 -l12
+[2.175s] Invoking command in '/workspace/build/native_drone_core': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --install /workspace/build/native_drone_core
+[2.204s] -- Install configuration: ""
+[2.232s] -- Execute custom install script
+[2.259s] -- Up-to-date symlink: /workspace/install/native_drone_core/lib/native_drone_core/flight_controller_node
+[2.307s] -- Up-to-date symlink: /workspace/install/native_drone_core/share/ament_index/resource_index/package_run_dependencies/native_drone_core
+[2.353s] -- Up-to-date symlink: /workspace/install/native_drone_core/share/ament_index/resource_index/parent_prefix_path/native_drone_core
+[2.371s] -- Up-to-date symlink: /workspace/install/native_drone_core/share/native_drone_core/environment/ament_prefix_path.sh
+[2.393s] -- Up-to-date symlink: /workspace/install/native_drone_core/share/native_drone_core/environment/ament_prefix_path.dsv
+[2.410s] -- Up-to-date symlink: /workspace/install/native_drone_core/share/native_drone_core/environment/path.sh
+[2.432s] -- Up-to-date symlink: /workspace/install/native_drone_core/share/native_drone_core/environment/path.dsv
+[2.450s] -- Up-to-date symlink: /workspace/install/native_drone_core/share/native_drone_core/local_setup.bash
+[2.468s] -- Up-to-date symlink: /workspace/install/native_drone_core/share/native_drone_core/local_setup.sh
+[2.487s] -- Up-to-date symlink: /workspace/install/native_drone_core/share/native_drone_core/local_setup.zsh
+[2.506s] -- Up-to-date symlink: /workspace/install/native_drone_core/share/native_drone_core/local_setup.dsv
+[2.514s] -- Symlinking: /workspace/install/native_drone_core/share/native_drone_core/package.dsv
+[2.596s] -- Up-to-date symlink: /workspace/install/native_drone_core/share/ament_index/resource_index/packages/native_drone_core
+[2.619s] -- Up-to-date symlink: /workspace/install/native_drone_core/share/native_drone_core/cmake/native_drone_coreConfig.cmake
+[2.639s] -- Up-to-date symlink: /workspace/install/native_drone_core/share/native_drone_core/cmake/native_drone_coreConfig-version.cmake
+[2.661s] -- Up-to-date symlink: /workspace/install/native_drone_core/share/native_drone_core/package.xml
+[2.871s] Invoked command in '/workspace/build/native_drone_core' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --install /workspace/build/native_drone_core

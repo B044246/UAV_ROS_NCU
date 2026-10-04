@@ -1,0 +1,16 @@
+/workspace/install/native_drone_core/lib/native_drone_core/flight_controller_node
+/workspace/install/native_drone_core/share/ament_index/resource_index/package_run_dependencies/native_drone_core
+/workspace/install/native_drone_core/share/ament_index/resource_index/parent_prefix_path/native_drone_core
+/workspace/install/native_drone_core/share/native_drone_core/environment/ament_prefix_path.sh
+/workspace/install/native_drone_core/share/native_drone_core/environment/ament_prefix_path.dsv
+/workspace/install/native_drone_core/share/native_drone_core/environment/path.sh
+/workspace/install/native_drone_core/share/native_drone_core/environment/path.dsv
+/workspace/install/native_drone_core/share/native_drone_core/local_setup.bash
+/workspace/install/native_drone_core/share/native_drone_core/local_setup.sh
+/workspace/install/native_drone_core/share/native_drone_core/local_setup.zsh
+/workspace/install/native_drone_core/share/native_drone_core/local_setup.dsv
+/workspace/install/native_drone_core/share/native_drone_core/package.dsv
+/workspace/install/native_drone_core/share/ament_index/resource_index/packages/native_drone_core
+/workspace/install/native_drone_core/share/native_drone_core/cmake/native_drone_coreConfig.cmake
+/workspace/install/native_drone_core/share/native_drone_core/cmake/native_drone_coreConfig-version.cmake
+/workspace/install/native_drone_core/share/native_drone_core/package.xml

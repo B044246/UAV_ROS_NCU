@@ -1,0 +1,1 @@
+/workspace/build/drone_description/ament_cmake_core/drone_descriptionConfig-version.cmake

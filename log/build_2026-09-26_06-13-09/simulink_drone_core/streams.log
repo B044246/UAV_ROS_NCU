@@ -1,0 +1,52 @@
+[0.705s] Invoking command in '/workspace/build/simulink_drone_core': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake /workspace/src/simulink_drone_core -DCMAKE_INSTALL_PREFIX=/workspace/install/simulink_drone_core
+[1.059s] -- The C compiler identification is GNU 13.3.0
+[1.328s] -- The CXX compiler identification is GNU 13.3.0
+[1.395s] -- Detecting C compiler ABI info
+[2.055s] -- Detecting C compiler ABI info - done
+[2.094s] -- Check for working C compiler: /usr/bin/cc - skipped
+[2.094s] -- Detecting C compile features
+[2.095s] -- Detecting C compile features - done
+[2.150s] -- Detecting CXX compiler ABI info
+[2.752s] -- Detecting CXX compiler ABI info - done
+[2.790s] -- Check for working CXX compiler: /usr/bin/c++ - skipped
+[2.791s] -- Detecting CXX compile features
+[2.791s] -- Detecting CXX compile features - done
+[2.930s] -- Found ament_cmake: 2.5.6 (/opt/ros/jazzy/share/ament_cmake/cmake)
+[4.155s] -- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter 
+[5.648s] -- Found rclcpp: 28.1.21 (/opt/ros/jazzy/share/rclcpp/cmake)
+[6.492s] -- Found rosidl_generator_c: 4.6.9 (/opt/ros/jazzy/share/rosidl_generator_c/cmake)
+[6.762s] -- Found rosidl_generator_cpp: 4.6.9 (/opt/ros/jazzy/share/rosidl_generator_cpp/cmake)
+[7.046s] -- Using all available rosidl_typesupport_c: rosidl_typesupport_fastrtps_c;rosidl_typesupport_introspection_c
+[7.366s] -- Using all available rosidl_typesupport_cpp: rosidl_typesupport_fastrtps_cpp;rosidl_typesupport_introspection_cpp
+[8.382s] -- Found rmw_implementation_cmake: 7.3.3 (/opt/ros/jazzy/share/rmw_implementation_cmake/cmake)
+[8.481s] -- Found rmw_fastrtps_cpp: 8.4.4 (/opt/ros/jazzy/share/rmw_fastrtps_cpp/cmake)
+[9.211s] -- Found OpenSSL: /usr/lib/x86_64-linux-gnu/libcrypto.so (found version "3.0.13")  
+[9.305s] -- Found FastRTPS: /opt/ros/jazzy/include (Required is at least version "2.13") 
+[9.375s] -- Using RMW implementation 'rmw_fastrtps_cpp' as default
+[10.080s] -- Found std_msgs: 5.3.8 (/opt/ros/jazzy/share/std_msgs/cmake)
+[10.183s] -- Found geometry_msgs: 5.3.8 (/opt/ros/jazzy/share/geometry_msgs/cmake)
+[10.289s] -- Found nav_msgs: 5.3.8 (/opt/ros/jazzy/share/nav_msgs/cmake)
+[10.407s] -- Found tf2_ros: 0.36.21 (/opt/ros/jazzy/share/tf2_ros/cmake)
+[12.172s] -- Configuring done (11.4s)
+[12.525s] -- Generating done (0.3s)
+[12.712s] -- Build files have been written to: /workspace/build/simulink_drone_core
+[12.724s] Invoked command in '/workspace/build/simulink_drone_core' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake /workspace/src/simulink_drone_core -DCMAKE_INSTALL_PREFIX=/workspace/install/simulink_drone_core
+[12.733s] Invoking command in '/workspace/build/simulink_drone_core': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --build /workspace/build/simulink_drone_core -- -j12 -l12
+[12.956s] [ 33%] [32mBuilding CXX object CMakeFiles/simulink_node.dir/src/simulink_wrapper.cpp.o[0m
+[12.960s] [ 66%] [32mBuilding CXX object CMakeFiles/simulink_node.dir/src/Drone_basicdynamics.cpp.o[0m
+[13.271s] In file included from [01m[K/workspace/src/simulink_drone_core/src/Drone_basicdynamics.cpp:21[m[K:
+[13.272s] [01m[K/workspace/src/simulink_drone_core/include/simulink_drone_core/Drone_basicdynamics.h:25:10:[m[K [01;31m[Kfatal error: [m[Krtw_continuous.h: No such file or directory
+[13.272s]    25 | #include [01;31m[K"rtw_continuous.h"[m[K
+[13.273s]       |          [01;31m[K^~~~~~~~~~~~~~~~~~[m[K
+[13.274s] compilation terminated.
+[13.275s] gmake[2]: *** [CMakeFiles/simulink_node.dir/build.make:90: CMakeFiles/simulink_node.dir/src/Drone_basicdynamics.cpp.o] Error 1
+[13.276s] gmake[2]: *** Waiting for unfinished jobs....
+[15.161s] In file included from [01m[K/workspace/src/simulink_drone_core/src/simulink_wrapper.cpp:3[m[K:
+[15.161s] [01m[K/workspace/src/simulink_drone_core/include/simulink_drone_core/Drone_basicdynamics.h:25:10:[m[K [01;31m[Kfatal error: [m[Krtw_continuous.h: No such file or directory
+[15.162s]    25 | #include [01;31m[K"rtw_continuous.h"[m[K
+[15.163s]       |          [01;31m[K^~~~~~~~~~~~~~~~~~[m[K
+[15.163s] compilation terminated.
+[15.169s] gmake[2]: *** [CMakeFiles/simulink_node.dir/build.make:76: CMakeFiles/simulink_node.dir/src/simulink_wrapper.cpp.o] Error 1
+[15.171s] gmake[1]: *** [CMakeFiles/Makefile2:137: CMakeFiles/simulink_node.dir/all] Error 2
+[15.172s] gmake: *** [Makefile:146: all] Error 2
+[15.175s] Invoked command in '/workspace/build/simulink_drone_core' returned '2': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --build /workspace/build/simulink_drone_core -- -j12 -l12

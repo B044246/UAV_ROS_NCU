@@ -1,0 +1,1 @@
+/workspace/build/native_drone_core/ament_cmake_core/native_drone_coreConfig.cmake

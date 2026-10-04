@@ -1,0 +1,332 @@
+[0.555s] DEBUG:colcon:Command line arguments: ['/usr/bin/colcon', 'build', '--symlink-install']
+[0.557s] DEBUG:colcon:Parsed command line arguments: Namespace(log_base=None, log_level=None, verb_name='build', build_base='build', install_base='install', merge_install=False, symlink_install=True, test_result_base=None, continue_on_error=False, executor='parallel', parallel_workers=12, event_handlers=None, ignore_user_meta=False, metas=['./colcon.meta'], base_paths=['.'], packages_ignore=None, packages_ignore_regex=None, paths=None, packages_up_to=None, packages_up_to_regex=None, packages_above=None, packages_above_and_dependencies=None, packages_above_depth=None, packages_select_by_dep=None, packages_skip_by_dep=None, packages_skip_up_to=None, packages_select_build_failed=False, packages_skip_build_finished=False, packages_select_test_failures=False, packages_skip_test_passed=False, packages_select=None, packages_skip=None, packages_select_regex=None, packages_skip_regex=None, packages_start=None, packages_end=None, cmake_args=None, cmake_target=None, cmake_target_skip_unavailable=False, cmake_clean_cache=False, cmake_clean_first=False, cmake_force_configure=False, ament_cmake_args=None, catkin_cmake_args=None, catkin_skip_building_tests=False, mixin_files=None, mixin=None, verb_parser=<colcon_mixin.mixin.mixin_argument.MixinArgumentDecorator object at 0x725929facc50>, verb_extension=<colcon_core.verb.build.BuildVerb object at 0x725929f7fd70>, main=<bound method BuildVerb.main of <colcon_core.verb.build.BuildVerb object at 0x725929f7fd70>>, mixin_verb=('build',))
+[0.776s] Level 1:colcon.colcon_core.package_discovery:discover_packages(colcon_meta) check parameters
+[0.778s] INFO:colcon.colcon_metadata.package_discovery.colcon_meta:Using configuration from '/root/.colcon/metadata/default/Gazebo.meta'
+[0.779s] INFO:colcon.colcon_metadata.package_discovery.colcon_meta:Using configuration from '/root/.colcon/metadata/default/fastdds.meta'
+[0.781s] INFO:colcon.colcon_metadata.package_discovery.colcon_meta:Using configuration from '/root/.colcon/metadata/default/fastrtps.meta'
+[0.781s] Level 1:colcon.colcon_core.package_discovery:discover_packages(recursive) check parameters
+[0.782s] Level 1:colcon.colcon_core.package_discovery:discover_packages(ignore) check parameters
+[0.782s] Level 1:colcon.colcon_core.package_discovery:discover_packages(path) check parameters
+[0.782s] Level 1:colcon.colcon_core.package_discovery:discover_packages(colcon_meta) discover
+[0.783s] Level 1:colcon.colcon_core.package_discovery:discover_packages(recursive) discover
+[0.783s] INFO:colcon.colcon_core.package_discovery:Crawling recursively for packages in '/workspace'
+[0.786s] Level 1:colcon.colcon_core.package_identification:_identify(.) by extensions ['ignore', 'ignore_ament_install']
+[0.786s] Level 1:colcon.colcon_core.package_identification:_identify(.) by extension 'ignore'
+[0.787s] Level 1:colcon.colcon_core.package_identification:_identify(.) by extension 'ignore_ament_install'
+[0.788s] Level 1:colcon.colcon_core.package_identification:_identify(.) by extensions ['colcon_pkg']
+[0.788s] Level 1:colcon.colcon_core.package_identification:_identify(.) by extension 'colcon_pkg'
+[0.789s] Level 1:colcon.colcon_core.package_identification:_identify(.) by extensions ['colcon_meta']
+[0.789s] Level 1:colcon.colcon_core.package_identification:_identify(.) by extension 'colcon_meta'
+[0.789s] Level 1:colcon.colcon_core.package_identification:_identify(.) by extensions ['ros']
+[0.789s] Level 1:colcon.colcon_core.package_identification:_identify(.) by extension 'ros'
+[0.892s] Level 1:colcon.colcon_core.package_identification:_identify(.) by extensions ['cmake', 'python']
+[0.892s] Level 1:colcon.colcon_core.package_identification:_identify(.) by extension 'cmake'
+[0.893s] Level 1:colcon.colcon_core.package_identification:_identify(.) by extension 'python'
+[0.895s] Level 1:colcon.colcon_core.package_identification:_identify(.) by extensions ['python_setup_py']
+[0.896s] Level 1:colcon.colcon_core.package_identification:_identify(.) by extension 'python_setup_py'
+[0.905s] Level 1:colcon.colcon_core.package_identification:_identify(build) by extensions ['ignore', 'ignore_ament_install']
+[0.905s] Level 1:colcon.colcon_core.package_identification:_identify(build) by extension 'ignore'
+[0.907s] Level 1:colcon.colcon_core.package_identification:_identify(build) ignored
+[0.911s] Level 1:colcon.colcon_core.package_identification:_identify(install) by extensions ['ignore', 'ignore_ament_install']
+[0.912s] Level 1:colcon.colcon_core.package_identification:_identify(install) by extension 'ignore'
+[0.913s] Level 1:colcon.colcon_core.package_identification:_identify(install) ignored
+[0.919s] Level 1:colcon.colcon_core.package_identification:_identify(log) by extensions ['ignore', 'ignore_ament_install']
+[0.919s] Level 1:colcon.colcon_core.package_identification:_identify(log) by extension 'ignore'
+[0.920s] Level 1:colcon.colcon_core.package_identification:_identify(log) ignored
+[0.923s] Level 1:colcon.colcon_core.package_identification:_identify(src) by extensions ['ignore', 'ignore_ament_install']
+[0.924s] Level 1:colcon.colcon_core.package_identification:_identify(src) by extension 'ignore'
+[0.925s] Level 1:colcon.colcon_core.package_identification:_identify(src) by extension 'ignore_ament_install'
+[0.927s] Level 1:colcon.colcon_core.package_identification:_identify(src) by extensions ['colcon_pkg']
+[0.927s] Level 1:colcon.colcon_core.package_identification:_identify(src) by extension 'colcon_pkg'
+[0.928s] Level 1:colcon.colcon_core.package_identification:_identify(src) by extensions ['colcon_meta']
+[0.929s] Level 1:colcon.colcon_core.package_identification:_identify(src) by extension 'colcon_meta'
+[0.930s] Level 1:colcon.colcon_core.package_identification:_identify(src) by extensions ['ros']
+[0.930s] Level 1:colcon.colcon_core.package_identification:_identify(src) by extension 'ros'
+[0.937s] Level 1:colcon.colcon_core.package_identification:_identify(src) by extensions ['cmake', 'python']
+[0.937s] Level 1:colcon.colcon_core.package_identification:_identify(src) by extension 'cmake'
+[0.939s] Level 1:colcon.colcon_core.package_identification:_identify(src) by extension 'python'
+[0.940s] Level 1:colcon.colcon_core.package_identification:_identify(src) by extensions ['python_setup_py']
+[0.940s] Level 1:colcon.colcon_core.package_identification:_identify(src) by extension 'python_setup_py'
+[0.948s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_dashboard) by extensions ['ignore', 'ignore_ament_install']
+[0.948s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_dashboard) by extension 'ignore'
+[0.950s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_dashboard) by extension 'ignore_ament_install'
+[0.955s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_dashboard) by extensions ['colcon_pkg']
+[0.955s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_dashboard) by extension 'colcon_pkg'
+[0.960s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_dashboard) by extensions ['colcon_meta']
+[0.960s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_dashboard) by extension 'colcon_meta'
+[0.971s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_dashboard) by extensions ['ros']
+[0.971s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_dashboard) by extension 'ros'
+[1.004s] DEBUG:colcon.colcon_core.package_identification:Package 'src/drone_dashboard' with type 'ros.ament_cmake' and name 'drone_dashboard'
+[1.010s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_description) by extensions ['ignore', 'ignore_ament_install']
+[1.011s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_description) by extension 'ignore'
+[1.013s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_description) by extension 'ignore_ament_install'
+[1.017s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_description) by extensions ['colcon_pkg']
+[1.018s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_description) by extension 'colcon_pkg'
+[1.020s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_description) by extensions ['colcon_meta']
+[1.020s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_description) by extension 'colcon_meta'
+[1.023s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_description) by extensions ['ros']
+[1.023s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_description) by extension 'ros'
+[1.039s] DEBUG:colcon.colcon_core.package_identification:Package 'src/drone_description' with type 'ros.ament_cmake' and name 'drone_description'
+[1.044s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_mission_planner) by extensions ['ignore', 'ignore_ament_install']
+[1.045s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_mission_planner) by extension 'ignore'
+[1.046s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_mission_planner) by extension 'ignore_ament_install'
+[1.049s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_mission_planner) by extensions ['colcon_pkg']
+[1.049s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_mission_planner) by extension 'colcon_pkg'
+[1.050s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_mission_planner) by extensions ['colcon_meta']
+[1.051s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_mission_planner) by extension 'colcon_meta'
+[1.053s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_mission_planner) by extensions ['ros']
+[1.053s] Level 1:colcon.colcon_core.package_identification:_identify(src/drone_mission_planner) by extension 'ros'
+[1.066s] DEBUG:colcon.colcon_core.package_identification:Package 'src/drone_mission_planner' with type 'ros.ament_python' and name 'drone_mission_planner'
+[1.070s] Level 1:colcon.colcon_core.package_identification:_identify(src/native_drone_core) by extensions ['ignore', 'ignore_ament_install']
+[1.070s] Level 1:colcon.colcon_core.package_identification:_identify(src/native_drone_core) by extension 'ignore'
+[1.071s] Level 1:colcon.colcon_core.package_identification:_identify(src/native_drone_core) by extension 'ignore_ament_install'
+[1.073s] Level 1:colcon.colcon_core.package_identification:_identify(src/native_drone_core) by extensions ['colcon_pkg']
+[1.074s] Level 1:colcon.colcon_core.package_identification:_identify(src/native_drone_core) by extension 'colcon_pkg'
+[1.075s] Level 1:colcon.colcon_core.package_identification:_identify(src/native_drone_core) by extensions ['colcon_meta']
+[1.075s] Level 1:colcon.colcon_core.package_identification:_identify(src/native_drone_core) by extension 'colcon_meta'
+[1.077s] Level 1:colcon.colcon_core.package_identification:_identify(src/native_drone_core) by extensions ['ros']
+[1.077s] Level 1:colcon.colcon_core.package_identification:_identify(src/native_drone_core) by extension 'ros'
+[1.090s] DEBUG:colcon.colcon_core.package_identification:Package 'src/native_drone_core' with type 'ros.ament_cmake' and name 'native_drone_core'
+[1.094s] Level 1:colcon.colcon_core.package_identification:_identify(src/simulink_drone_core) by extensions ['ignore', 'ignore_ament_install']
+[1.095s] Level 1:colcon.colcon_core.package_identification:_identify(src/simulink_drone_core) by extension 'ignore'
+[1.096s] Level 1:colcon.colcon_core.package_identification:_identify(src/simulink_drone_core) ignored
+[1.096s] Level 1:colcon.colcon_core.package_discovery:discover_packages(recursive) using defaults
+[1.097s] Level 1:colcon.colcon_core.package_discovery:discover_packages(ignore) discover
+[1.097s] Level 1:colcon.colcon_core.package_discovery:discover_packages(ignore) using defaults
+[1.097s] Level 1:colcon.colcon_core.package_discovery:discover_packages(path) discover
+[1.097s] Level 1:colcon.colcon_core.package_discovery:discover_packages(path) using defaults
+[1.174s] Level 5:colcon.colcon_core.verb:set package 'drone_dashboard' build argument 'cmake_args' from command line to 'None'
+[1.175s] Level 5:colcon.colcon_core.verb:set package 'drone_dashboard' build argument 'cmake_target' from command line to 'None'
+[1.175s] Level 5:colcon.colcon_core.verb:set package 'drone_dashboard' build argument 'cmake_target_skip_unavailable' from command line to 'False'
+[1.175s] Level 5:colcon.colcon_core.verb:set package 'drone_dashboard' build argument 'cmake_clean_cache' from command line to 'False'
+[1.175s] Level 5:colcon.colcon_core.verb:set package 'drone_dashboard' build argument 'cmake_clean_first' from command line to 'False'
+[1.175s] Level 5:colcon.colcon_core.verb:set package 'drone_dashboard' build argument 'cmake_force_configure' from command line to 'False'
+[1.175s] Level 5:colcon.colcon_core.verb:set package 'drone_dashboard' build argument 'ament_cmake_args' from command line to 'None'
+[1.176s] Level 5:colcon.colcon_core.verb:set package 'drone_dashboard' build argument 'catkin_cmake_args' from command line to 'None'
+[1.176s] Level 5:colcon.colcon_core.verb:set package 'drone_dashboard' build argument 'catkin_skip_building_tests' from command line to 'False'
+[1.176s] DEBUG:colcon.colcon_core.verb:Building package 'drone_dashboard' with the following arguments: {'ament_cmake_args': None, 'build_base': '/workspace/build/drone_dashboard', 'catkin_cmake_args': None, 'catkin_skip_building_tests': False, 'cmake_args': None, 'cmake_clean_cache': False, 'cmake_clean_first': False, 'cmake_force_configure': False, 'cmake_target': None, 'cmake_target_skip_unavailable': False, 'install_base': '/workspace/install/drone_dashboard', 'merge_install': False, 'path': '/workspace/src/drone_dashboard', 'symlink_install': True, 'test_result_base': None}
+[1.176s] Level 5:colcon.colcon_core.verb:set package 'drone_description' build argument 'cmake_args' from command line to 'None'
+[1.177s] Level 5:colcon.colcon_core.verb:set package 'drone_description' build argument 'cmake_target' from command line to 'None'
+[1.177s] Level 5:colcon.colcon_core.verb:set package 'drone_description' build argument 'cmake_target_skip_unavailable' from command line to 'False'
+[1.177s] Level 5:colcon.colcon_core.verb:set package 'drone_description' build argument 'cmake_clean_cache' from command line to 'False'
+[1.177s] Level 5:colcon.colcon_core.verb:set package 'drone_description' build argument 'cmake_clean_first' from command line to 'False'
+[1.177s] Level 5:colcon.colcon_core.verb:set package 'drone_description' build argument 'cmake_force_configure' from command line to 'False'
+[1.177s] Level 5:colcon.colcon_core.verb:set package 'drone_description' build argument 'ament_cmake_args' from command line to 'None'
+[1.178s] Level 5:colcon.colcon_core.verb:set package 'drone_description' build argument 'catkin_cmake_args' from command line to 'None'
+[1.178s] Level 5:colcon.colcon_core.verb:set package 'drone_description' build argument 'catkin_skip_building_tests' from command line to 'False'
+[1.178s] DEBUG:colcon.colcon_core.verb:Building package 'drone_description' with the following arguments: {'ament_cmake_args': None, 'build_base': '/workspace/build/drone_description', 'catkin_cmake_args': None, 'catkin_skip_building_tests': False, 'cmake_args': None, 'cmake_clean_cache': False, 'cmake_clean_first': False, 'cmake_force_configure': False, 'cmake_target': None, 'cmake_target_skip_unavailable': False, 'install_base': '/workspace/install/drone_description', 'merge_install': False, 'path': '/workspace/src/drone_description', 'symlink_install': True, 'test_result_base': None}
+[1.178s] Level 5:colcon.colcon_core.verb:set package 'drone_mission_planner' build argument 'cmake_args' from command line to 'None'
+[1.178s] Level 5:colcon.colcon_core.verb:set package 'drone_mission_planner' build argument 'cmake_target' from command line to 'None'
+[1.179s] Level 5:colcon.colcon_core.verb:set package 'drone_mission_planner' build argument 'cmake_target_skip_unavailable' from command line to 'False'
+[1.179s] Level 5:colcon.colcon_core.verb:set package 'drone_mission_planner' build argument 'cmake_clean_cache' from command line to 'False'
+[1.179s] Level 5:colcon.colcon_core.verb:set package 'drone_mission_planner' build argument 'cmake_clean_first' from command line to 'False'
+[1.179s] Level 5:colcon.colcon_core.verb:set package 'drone_mission_planner' build argument 'cmake_force_configure' from command line to 'False'
+[1.179s] Level 5:colcon.colcon_core.verb:set package 'drone_mission_planner' build argument 'ament_cmake_args' from command line to 'None'
+[1.180s] Level 5:colcon.colcon_core.verb:set package 'drone_mission_planner' build argument 'catkin_cmake_args' from command line to 'None'
+[1.180s] Level 5:colcon.colcon_core.verb:set package 'drone_mission_planner' build argument 'catkin_skip_building_tests' from command line to 'False'
+[1.180s] DEBUG:colcon.colcon_core.verb:Building package 'drone_mission_planner' with the following arguments: {'ament_cmake_args': None, 'build_base': '/workspace/build/drone_mission_planner', 'catkin_cmake_args': None, 'catkin_skip_building_tests': False, 'cmake_args': None, 'cmake_clean_cache': False, 'cmake_clean_first': False, 'cmake_force_configure': False, 'cmake_target': None, 'cmake_target_skip_unavailable': False, 'install_base': '/workspace/install/drone_mission_planner', 'merge_install': False, 'path': '/workspace/src/drone_mission_planner', 'symlink_install': True, 'test_result_base': None}
+[1.180s] Level 5:colcon.colcon_core.verb:set package 'native_drone_core' build argument 'cmake_args' from command line to 'None'
+[1.181s] Level 5:colcon.colcon_core.verb:set package 'native_drone_core' build argument 'cmake_target' from command line to 'None'
+[1.181s] Level 5:colcon.colcon_core.verb:set package 'native_drone_core' build argument 'cmake_target_skip_unavailable' from command line to 'False'
+[1.181s] Level 5:colcon.colcon_core.verb:set package 'native_drone_core' build argument 'cmake_clean_cache' from command line to 'False'
+[1.181s] Level 5:colcon.colcon_core.verb:set package 'native_drone_core' build argument 'cmake_clean_first' from command line to 'False'
+[1.181s] Level 5:colcon.colcon_core.verb:set package 'native_drone_core' build argument 'cmake_force_configure' from command line to 'False'
+[1.181s] Level 5:colcon.colcon_core.verb:set package 'native_drone_core' build argument 'ament_cmake_args' from command line to 'None'
+[1.182s] Level 5:colcon.colcon_core.verb:set package 'native_drone_core' build argument 'catkin_cmake_args' from command line to 'None'
+[1.182s] Level 5:colcon.colcon_core.verb:set package 'native_drone_core' build argument 'catkin_skip_building_tests' from command line to 'False'
+[1.182s] DEBUG:colcon.colcon_core.verb:Building package 'native_drone_core' with the following arguments: {'ament_cmake_args': None, 'build_base': '/workspace/build/native_drone_core', 'catkin_cmake_args': None, 'catkin_skip_building_tests': False, 'cmake_args': None, 'cmake_clean_cache': False, 'cmake_clean_first': False, 'cmake_force_configure': False, 'cmake_target': None, 'cmake_target_skip_unavailable': False, 'install_base': '/workspace/install/native_drone_core', 'merge_install': False, 'path': '/workspace/src/native_drone_core', 'symlink_install': True, 'test_result_base': None}
+[1.182s] INFO:colcon.colcon_core.executor:Executing jobs using 'parallel' executor
+[1.183s] DEBUG:colcon.colcon_parallel_executor.executor.parallel:run_until_complete
+[1.184s] INFO:colcon.colcon_ros.task.ament_cmake.build:Building ROS package in '/workspace/src/drone_dashboard' with build type 'ament_cmake'
+[1.184s] INFO:colcon.colcon_cmake.task.cmake.build:Building CMake package in '/workspace/src/drone_dashboard'
+[1.195s] INFO:colcon.colcon_core.plugin_system:Skipping extension 'colcon_core.shell.bat': Not used on non-Windows systems
+[1.196s] INFO:colcon.colcon_core.shell:Skip shell extension 'powershell' for command environment: Not usable outside of PowerShell
+[1.196s] DEBUG:colcon.colcon_core.shell:Skip shell extension 'dsv' for command environment
+[1.272s] INFO:colcon.colcon_ros.task.ament_cmake.build:Building ROS package in '/workspace/src/drone_description' with build type 'ament_cmake'
+[1.272s] INFO:colcon.colcon_cmake.task.cmake.build:Building CMake package in '/workspace/src/drone_description'
+[1.273s] INFO:colcon.colcon_core.shell:Skip shell extension 'powershell' for command environment: Not usable outside of PowerShell
+[1.273s] DEBUG:colcon.colcon_core.shell:Skip shell extension 'dsv' for command environment
+[1.338s] INFO:colcon.colcon_ros.task.ament_python.build:Building ROS package in '/workspace/src/drone_mission_planner' with build type 'ament_python'
+[1.339s] Level 1:colcon.colcon_core.shell:create_environment_hook('drone_mission_planner', 'ament_prefix_path')
+[1.339s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/install/drone_mission_planner/share/drone_mission_planner/hook/ament_prefix_path.ps1'
+[1.354s] INFO:colcon.colcon_core.shell:Creating environment descriptor '/workspace/install/drone_mission_planner/share/drone_mission_planner/hook/ament_prefix_path.dsv'
+[1.368s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/install/drone_mission_planner/share/drone_mission_planner/hook/ament_prefix_path.sh'
+[1.382s] INFO:colcon.colcon_core.shell:Skip shell extension 'powershell' for command environment: Not usable outside of PowerShell
+[1.382s] DEBUG:colcon.colcon_core.shell:Skip shell extension 'dsv' for command environment
+[1.445s] INFO:colcon.colcon_ros.task.ament_cmake.build:Building ROS package in '/workspace/src/native_drone_core' with build type 'ament_cmake'
+[1.445s] INFO:colcon.colcon_cmake.task.cmake.build:Building CMake package in '/workspace/src/native_drone_core'
+[1.446s] INFO:colcon.colcon_core.shell:Skip shell extension 'powershell' for command environment: Not usable outside of PowerShell
+[1.446s] DEBUG:colcon.colcon_core.shell:Skip shell extension 'dsv' for command environment
+[1.556s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoking command in '/workspace/build/drone_dashboard': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake /workspace/src/drone_dashboard -DAMENT_CMAKE_SYMLINK_INSTALL=1 -DCMAKE_INSTALL_PREFIX=/workspace/install/drone_dashboard
+[1.593s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoking command in '/workspace/build/drone_description': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake /workspace/src/drone_description -DAMENT_CMAKE_SYMLINK_INSTALL=1 -DCMAKE_INSTALL_PREFIX=/workspace/install/drone_description
+[2.131s] INFO:colcon.colcon_core.task.python.build:Building Python package in '/workspace/src/drone_mission_planner'
+[2.131s] INFO:colcon.colcon_core.shell:Skip shell extension 'powershell' for command environment: Not usable outside of PowerShell
+[2.132s] DEBUG:colcon.colcon_core.shell:Skip shell extension 'dsv' for command environment
+[2.239s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoking command in '/workspace/build/native_drone_core': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake /workspace/src/native_drone_core -DAMENT_CMAKE_SYMLINK_INSTALL=1 -DCMAKE_INSTALL_PREFIX=/workspace/install/native_drone_core
+[4.029s] DEBUG:colcon.colcon_core.task.python.build:Available setuptools commands: upload, build_ext, saveopts, install_egg_info, build_scripts, symlink_data, bdist, easy_install, install, check, rotate, egg_info, develop, sdist, install_data, install_scripts, dist_info, test, upload_docs, bdist_wheel, install_headers, build_py, alias, bdist_rpm, build, build_clib, install_lib, bdist_dumb, register, editable_wheel, setopt, bdist_egg, clean
+[4.970s] DEBUG:colcon.colcon_core.task.python.build:Available setuptools 'develop' options: --help, --install-layout, --multi-version, --always-unzip, --quiet, --editable, --force-installation-into-system-dir, --site-dirs, --dry-run, --verbose, --always-copy, --prefix, --local-snapshots-ok, --record, --no-deps, --find-links, --user, --script-dir, --uninstall, --no-find-links, --egg-path, --install-dir, --upgrade, --no-user-cfg, --allow-hosts, --exclude-scripts, --index-url, --zip-ok, --version, --build-directory, --optimize
+[5.002s] DEBUG:colcon.colcon_core.task.python.build:While undoing a previous installation files outside the Python library path are being ignored: /workspace/install/drone_mission_planner/share/ament_index/resource_index/packages/drone_mission_planner
+[5.005s] DEBUG:colcon.colcon_core.task.python.build:While undoing a previous installation files outside the Python library path are being ignored: /workspace/install/drone_mission_planner/share/drone_mission_planner/package.xml
+[5.130s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoking command in '/workspace/build/drone_mission_planner': PYTHONPATH=/workspace/build/drone_mission_planner/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/workspace/install/drone_mission_planner/lib/python3.12/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py develop --editable --build-directory /workspace/build/drone_mission_planner/build --no-deps symlink_data --force
+[6.554s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoked command in '/workspace/build/drone_dashboard' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake /workspace/src/drone_dashboard -DAMENT_CMAKE_SYMLINK_INSTALL=1 -DCMAKE_INSTALL_PREFIX=/workspace/install/drone_dashboard
+[6.564s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoking command in '/workspace/build/drone_dashboard': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --build /workspace/build/drone_dashboard -- -j12 -l12
+[6.599s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoked command in '/workspace/build/native_drone_core' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake /workspace/src/native_drone_core -DAMENT_CMAKE_SYMLINK_INSTALL=1 -DCMAKE_INSTALL_PREFIX=/workspace/install/native_drone_core
+[6.608s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoking command in '/workspace/build/native_drone_core': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --build /workspace/build/native_drone_core -- -j12 -l12
+[6.725s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoked command in '/workspace/build/drone_dashboard' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --build /workspace/build/drone_dashboard -- -j12 -l12
+[6.765s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoking command in '/workspace/build/drone_dashboard': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --install /workspace/build/drone_dashboard
+[6.853s] Level 1:colcon.colcon_core.shell:create_environment_hook('drone_mission_planner', 'pythonpath_develop')
+[6.853s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/build/drone_mission_planner/share/drone_mission_planner/hook/pythonpath_develop.ps1'
+[6.854s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoked command in '/workspace/build/drone_mission_planner' returned '0': PYTHONPATH=/workspace/build/drone_mission_planner/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/workspace/install/drone_mission_planner/lib/python3.12/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py develop --editable --build-directory /workspace/build/drone_mission_planner/build --no-deps symlink_data --force
+[6.869s] INFO:colcon.colcon_core.shell:Creating environment descriptor '/workspace/build/drone_mission_planner/share/drone_mission_planner/hook/pythonpath_develop.dsv'
+[6.884s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/build/drone_mission_planner/share/drone_mission_planner/hook/pythonpath_develop.sh'
+[6.911s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_mission_planner' for CMake module files
+[6.954s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_mission_planner' for CMake config files
+[7.026s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_mission_planner/lib'
+[7.030s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_mission_planner/bin'
+[7.032s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_mission_planner/lib/pkgconfig/drone_mission_planner.pc'
+[7.033s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_mission_planner/lib/python3.12/site-packages'
+[7.036s] Level 1:colcon.colcon_core.shell:create_environment_hook('drone_mission_planner', 'pythonpath')
+[7.037s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/install/drone_mission_planner/share/drone_mission_planner/hook/pythonpath.ps1'
+[7.050s] INFO:colcon.colcon_core.shell:Creating environment descriptor '/workspace/install/drone_mission_planner/share/drone_mission_planner/hook/pythonpath.dsv'
+[7.061s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/install/drone_mission_planner/share/drone_mission_planner/hook/pythonpath.sh'
+[7.075s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_mission_planner/bin'
+[7.076s] Level 1:colcon.colcon_core.environment:create_environment_scripts_only(drone_mission_planner)
+[7.076s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_mission_planner/share/drone_mission_planner/package.ps1'
+[7.092s] INFO:colcon.colcon_core.shell:Creating package descriptor '/workspace/install/drone_mission_planner/share/drone_mission_planner/package.dsv'
+[7.107s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_mission_planner/share/drone_mission_planner/package.sh'
+[7.123s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_mission_planner/share/drone_mission_planner/package.bash'
+[7.136s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_mission_planner/share/drone_mission_planner/package.zsh'
+[7.149s] Level 1:colcon.colcon_core.environment:create_file_with_runtime_dependencies(/workspace/install/drone_mission_planner/share/colcon-core/packages/drone_mission_planner)
+[7.687s] Level 1:colcon.colcon_core.environment:create_environment_scripts_only(drone_dashboard)
+[7.688s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_dashboard' for CMake module files
+[7.689s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoked command in '/workspace/build/drone_dashboard' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --install /workspace/build/drone_dashboard
+[7.805s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_dashboard' for CMake config files
+[7.910s] Level 1:colcon.colcon_core.shell:create_environment_hook('drone_dashboard', 'cmake_prefix_path')
+[7.910s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/install/drone_dashboard/share/drone_dashboard/hook/cmake_prefix_path.ps1'
+[7.927s] INFO:colcon.colcon_core.shell:Creating environment descriptor '/workspace/install/drone_dashboard/share/drone_dashboard/hook/cmake_prefix_path.dsv'
+[7.943s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/install/drone_dashboard/share/drone_dashboard/hook/cmake_prefix_path.sh'
+[7.961s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_dashboard/bin'
+[7.962s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_dashboard/lib/pkgconfig/drone_dashboard.pc'
+[7.963s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_dashboard/lib/python3.12/site-packages'
+[7.964s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_dashboard/bin'
+[7.964s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_dashboard/share/drone_dashboard/package.ps1'
+[7.971s] INFO:colcon.colcon_core.shell:Creating package descriptor '/workspace/install/drone_dashboard/share/drone_dashboard/package.dsv'
+[7.985s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_dashboard/share/drone_dashboard/package.sh'
+[7.997s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_dashboard/share/drone_dashboard/package.bash'
+[8.007s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_dashboard/share/drone_dashboard/package.zsh'
+[8.020s] Level 1:colcon.colcon_core.environment:create_file_with_runtime_dependencies(/workspace/install/drone_dashboard/share/colcon-core/packages/drone_dashboard)
+[8.047s] Level 1:colcon.colcon_core.environment:create_environment_scripts_only(drone_dashboard)
+[8.048s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_dashboard' for CMake module files
+[8.135s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_dashboard' for CMake config files
+[8.232s] Level 1:colcon.colcon_core.shell:create_environment_hook('drone_dashboard', 'cmake_prefix_path')
+[8.233s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/install/drone_dashboard/share/drone_dashboard/hook/cmake_prefix_path.ps1'
+[8.249s] INFO:colcon.colcon_core.shell:Creating environment descriptor '/workspace/install/drone_dashboard/share/drone_dashboard/hook/cmake_prefix_path.dsv'
+[8.266s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/install/drone_dashboard/share/drone_dashboard/hook/cmake_prefix_path.sh'
+[8.287s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_dashboard/bin'
+[8.289s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_dashboard/lib/pkgconfig/drone_dashboard.pc'
+[8.290s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_dashboard/lib/python3.12/site-packages'
+[8.293s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_dashboard/bin'
+[8.295s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_dashboard/share/drone_dashboard/package.ps1'
+[8.310s] INFO:colcon.colcon_core.shell:Creating package descriptor '/workspace/install/drone_dashboard/share/drone_dashboard/package.dsv'
+[8.321s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_dashboard/share/drone_dashboard/package.sh'
+[8.333s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_dashboard/share/drone_dashboard/package.bash'
+[8.348s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_dashboard/share/drone_dashboard/package.zsh'
+[8.363s] Level 1:colcon.colcon_core.environment:create_file_with_runtime_dependencies(/workspace/install/drone_dashboard/share/colcon-core/packages/drone_dashboard)
+[11.168s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoked command in '/workspace/build/drone_description' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake /workspace/src/drone_description -DAMENT_CMAKE_SYMLINK_INSTALL=1 -DCMAKE_INSTALL_PREFIX=/workspace/install/drone_description
+[11.176s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoking command in '/workspace/build/drone_description': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --build /workspace/build/drone_description -- -j12 -l12
+[11.331s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoked command in '/workspace/build/drone_description' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --build /workspace/build/drone_description -- -j12 -l12
+[11.351s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoking command in '/workspace/build/drone_description': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --install /workspace/build/drone_description
+[11.914s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoked command in '/workspace/build/native_drone_core' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --build /workspace/build/native_drone_core -- -j12 -l12
+[11.932s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoking command in '/workspace/build/native_drone_core': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --install /workspace/build/native_drone_core
+[12.324s] Level 1:colcon.colcon_core.environment:create_environment_scripts_only(drone_description)
+[12.325s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_description' for CMake module files
+[12.326s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoked command in '/workspace/build/drone_description' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --install /workspace/build/drone_description
+[12.408s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_description' for CMake config files
+[12.492s] Level 1:colcon.colcon_core.shell:create_environment_hook('drone_description', 'cmake_prefix_path')
+[12.492s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/install/drone_description/share/drone_description/hook/cmake_prefix_path.ps1'
+[12.504s] INFO:colcon.colcon_core.shell:Creating environment descriptor '/workspace/install/drone_description/share/drone_description/hook/cmake_prefix_path.dsv'
+[12.517s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/install/drone_description/share/drone_description/hook/cmake_prefix_path.sh'
+[12.533s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_description/bin'
+[12.534s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_description/lib/pkgconfig/drone_description.pc'
+[12.535s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_description/lib/python3.12/site-packages'
+[12.537s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_description/bin'
+[12.538s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_description/share/drone_description/package.ps1'
+[12.549s] INFO:colcon.colcon_core.shell:Creating package descriptor '/workspace/install/drone_description/share/drone_description/package.dsv'
+[12.563s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_description/share/drone_description/package.sh'
+[12.573s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_description/share/drone_description/package.bash'
+[12.583s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_description/share/drone_description/package.zsh'
+[12.595s] Level 1:colcon.colcon_core.environment:create_file_with_runtime_dependencies(/workspace/install/drone_description/share/colcon-core/packages/drone_description)
+[12.619s] Level 1:colcon.colcon_core.environment:create_environment_scripts_only(drone_description)
+[12.619s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_description' for CMake module files
+[12.706s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_description' for CMake config files
+[12.805s] Level 1:colcon.colcon_core.shell:create_environment_hook('drone_description', 'cmake_prefix_path')
+[12.806s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/install/drone_description/share/drone_description/hook/cmake_prefix_path.ps1'
+[12.821s] INFO:colcon.colcon_core.shell:Creating environment descriptor '/workspace/install/drone_description/share/drone_description/hook/cmake_prefix_path.dsv'
+[12.860s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/install/drone_description/share/drone_description/hook/cmake_prefix_path.sh'
+[12.890s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_description/bin'
+[12.892s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_description/lib/pkgconfig/drone_description.pc'
+[12.894s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_description/lib/python3.12/site-packages'
+[12.896s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/drone_description/bin'
+[12.898s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_description/share/drone_description/package.ps1'
+[12.926s] INFO:colcon.colcon_core.shell:Creating package descriptor '/workspace/install/drone_description/share/drone_description/package.dsv'
+[12.940s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_description/share/drone_description/package.sh'
+[12.954s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_description/share/drone_description/package.bash'
+[12.971s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/drone_description/share/drone_description/package.zsh'
+[12.985s] Level 1:colcon.colcon_core.environment:create_file_with_runtime_dependencies(/workspace/install/drone_description/share/colcon-core/packages/drone_description)
+[12.996s] Level 1:colcon.colcon_core.environment:create_environment_scripts_only(native_drone_core)
+[12.997s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/native_drone_core' for CMake module files
+[13.011s] DEBUG:colcon.colcon_core.event_handler.log_command:Invoked command in '/workspace/build/native_drone_core' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --install /workspace/build/native_drone_core
+[13.118s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/native_drone_core' for CMake config files
+[13.224s] Level 1:colcon.colcon_core.shell:create_environment_hook('native_drone_core', 'cmake_prefix_path')
+[13.225s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/install/native_drone_core/share/native_drone_core/hook/cmake_prefix_path.ps1'
+[13.238s] INFO:colcon.colcon_core.shell:Creating environment descriptor '/workspace/install/native_drone_core/share/native_drone_core/hook/cmake_prefix_path.dsv'
+[13.252s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/install/native_drone_core/share/native_drone_core/hook/cmake_prefix_path.sh'
+[13.269s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/native_drone_core/lib'
+[13.273s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/native_drone_core/bin'
+[13.275s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/native_drone_core/lib/pkgconfig/native_drone_core.pc'
+[13.276s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/native_drone_core/lib/python3.12/site-packages'
+[13.278s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/native_drone_core/bin'
+[13.279s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/native_drone_core/share/native_drone_core/package.ps1'
+[13.290s] INFO:colcon.colcon_core.shell:Creating package descriptor '/workspace/install/native_drone_core/share/native_drone_core/package.dsv'
+[13.303s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/native_drone_core/share/native_drone_core/package.sh'
+[13.314s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/native_drone_core/share/native_drone_core/package.bash'
+[13.325s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/native_drone_core/share/native_drone_core/package.zsh'
+[13.335s] Level 1:colcon.colcon_core.environment:create_file_with_runtime_dependencies(/workspace/install/native_drone_core/share/colcon-core/packages/native_drone_core)
+[13.360s] Level 1:colcon.colcon_core.environment:create_environment_scripts_only(native_drone_core)
+[13.360s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/native_drone_core' for CMake module files
+[13.461s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/native_drone_core' for CMake config files
+[13.554s] Level 1:colcon.colcon_core.shell:create_environment_hook('native_drone_core', 'cmake_prefix_path')
+[13.555s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/install/native_drone_core/share/native_drone_core/hook/cmake_prefix_path.ps1'
+[13.568s] INFO:colcon.colcon_core.shell:Creating environment descriptor '/workspace/install/native_drone_core/share/native_drone_core/hook/cmake_prefix_path.dsv'
+[13.581s] INFO:colcon.colcon_core.shell:Creating environment hook '/workspace/install/native_drone_core/share/native_drone_core/hook/cmake_prefix_path.sh'
+[13.598s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/native_drone_core/lib'
+[13.602s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/native_drone_core/bin'
+[13.603s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/native_drone_core/lib/pkgconfig/native_drone_core.pc'
+[13.605s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/native_drone_core/lib/python3.12/site-packages'
+[13.607s] Level 1:colcon.colcon_core.environment:checking '/workspace/install/native_drone_core/bin'
+[13.609s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/native_drone_core/share/native_drone_core/package.ps1'
+[13.619s] INFO:colcon.colcon_core.shell:Creating package descriptor '/workspace/install/native_drone_core/share/native_drone_core/package.dsv'
+[13.630s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/native_drone_core/share/native_drone_core/package.sh'
+[13.642s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/native_drone_core/share/native_drone_core/package.bash'
+[13.655s] INFO:colcon.colcon_core.shell:Creating package script '/workspace/install/native_drone_core/share/native_drone_core/package.zsh'
+[13.665s] Level 1:colcon.colcon_core.environment:create_file_with_runtime_dependencies(/workspace/install/native_drone_core/share/colcon-core/packages/native_drone_core)
+[13.674s] DEBUG:colcon.colcon_parallel_executor.executor.parallel:closing loop
+[13.675s] DEBUG:colcon.colcon_parallel_executor.executor.parallel:loop closed
+[13.675s] DEBUG:colcon.colcon_parallel_executor.executor.parallel:run_until_complete finished with '0'
+[13.675s] DEBUG:colcon.colcon_core.event_reactor:joining thread
+[13.711s] INFO:colcon.colcon_core.plugin_system:Skipping extension 'colcon_notification.desktop_notification.notify_send': Could not find 'notify-send'
+[13.712s] INFO:colcon.colcon_core.plugin_system:Skipping extension 'colcon_notification.desktop_notification.terminal_notifier': Not used on non-Darwin systems
+[13.712s] INFO:colcon.colcon_core.plugin_system:Skipping extension 'colcon_notification.desktop_notification.win32': Not used on non-Windows systems
+[13.712s] INFO:colcon.colcon_notification.desktop_notification:Sending desktop notification using 'notify2'
+[13.717s] DEBUG:colcon.colcon_notification.desktop_notification.notify2:Failed to initialize notify2: org.freedesktop.DBus.Error.Spawn.ExecFailed: /usr/bin/dbus-launch terminated abnormally without any error message
+[13.717s] DEBUG:colcon.colcon_core.event_reactor:joined thread
+[13.718s] INFO:colcon.colcon_core.shell:Creating prefix script '/workspace/install/local_setup.ps1'
+[13.724s] INFO:colcon.colcon_core.shell:Creating prefix util module '/workspace/install/_local_setup_util_ps1.py'
+[13.729s] INFO:colcon.colcon_core.shell:Creating prefix chain script '/workspace/install/setup.ps1'
+[13.749s] INFO:colcon.colcon_core.shell:Creating prefix script '/workspace/install/local_setup.sh'
+[13.755s] INFO:colcon.colcon_core.shell:Creating prefix util module '/workspace/install/_local_setup_util_sh.py'
+[13.760s] INFO:colcon.colcon_core.shell:Creating prefix chain script '/workspace/install/setup.sh'
+[13.780s] INFO:colcon.colcon_core.shell:Creating prefix script '/workspace/install/local_setup.bash'
+[13.784s] INFO:colcon.colcon_core.shell:Creating prefix chain script '/workspace/install/setup.bash'
+[13.805s] INFO:colcon.colcon_core.shell:Creating prefix script '/workspace/install/local_setup.zsh'
+[13.810s] INFO:colcon.colcon_core.shell:Creating prefix chain script '/workspace/install/setup.zsh'

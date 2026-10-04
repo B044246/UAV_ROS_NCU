@@ -1,0 +1,4 @@
+Invoking command in '/workspace/build/native_drone_core': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy /usr/bin/cmake --build /workspace/build/native_drone_core -- -j12 -l12
+Invoked command in '/workspace/build/native_drone_core' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy /usr/bin/cmake --build /workspace/build/native_drone_core -- -j12 -l12
+Invoking command in '/workspace/build/native_drone_core': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy /usr/bin/cmake --install /workspace/build/native_drone_core
+Invoked command in '/workspace/build/native_drone_core' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy /usr/bin/cmake --install /workspace/build/native_drone_core

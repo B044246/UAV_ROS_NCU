@@ -1,0 +1,50 @@
+[0.320s] Invoking command in '/workspace/build/drone_description': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake /workspace/src/drone_description -DAMENT_CMAKE_SYMLINK_INSTALL=1 -DCMAKE_INSTALL_PREFIX=/workspace/install/drone_description
+[0.924s] -- The C compiler identification is GNU 13.3.0
+[0.981s] -- The CXX compiler identification is GNU 13.3.0
+[1.046s] -- Detecting C compiler ABI info
+[1.816s] -- Detecting C compiler ABI info - done
+[1.860s] -- Check for working C compiler: /usr/bin/cc - skipped
+[1.861s] -- Detecting C compile features
+[1.862s] -- Detecting C compile features - done
+[1.921s] -- Detecting CXX compiler ABI info
+[2.829s] -- Detecting CXX compiler ABI info - done
+[2.873s] -- Check for working CXX compiler: /usr/bin/c++ - skipped
+[2.874s] -- Detecting CXX compile features
+[2.875s] -- Detecting CXX compile features - done
+[3.003s] -- Found ament_cmake: 2.5.6 (/opt/ros/jazzy/share/ament_cmake/cmake)
+[4.430s] -- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter 
+[4.775s] -- Override CMake install command with custom implementation using symlinks instead of copying resources
+[6.244s] -- Found ament_lint_auto: 0.17.5 (/opt/ros/jazzy/share/ament_lint_auto/cmake)
+[8.333s] -- Added test 'flake8' to check Python code syntax and style conventions
+[8.334s] -- Configured 'flake8' exclude dirs and/or files: 
+[8.476s] -- Added test 'lint_cmake' to check CMake code style
+[8.557s] -- Added test 'pep257' to check Python code against some of the docstring style conventions in PEP 257
+[9.119s] -- Added test 'xmllint' to check XML markup files
+[9.307s] -- Configuring done (8.9s)
+[9.691s] -- Generating done (0.3s)
+[9.890s] -- Build files have been written to: /workspace/build/drone_description
+[9.896s] Invoked command in '/workspace/build/drone_description' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake /workspace/src/drone_description -DAMENT_CMAKE_SYMLINK_INSTALL=1 -DCMAKE_INSTALL_PREFIX=/workspace/install/drone_description
+[9.904s] Invoking command in '/workspace/build/drone_description': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --build /workspace/build/drone_description -- -j12 -l12
+[10.059s] Invoked command in '/workspace/build/drone_description' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --build /workspace/build/drone_description -- -j12 -l12
+[10.079s] Invoking command in '/workspace/build/drone_description': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --install /workspace/build/drone_description
+[10.098s] -- Install configuration: ""
+[10.108s] -- Execute custom install script
+[10.146s] -- Symlinking: /workspace/install/drone_description/share/drone_description/launch/sim.launch.py
+[10.215s] -- Symlinking: /workspace/install/drone_description/share/drone_description/urdf/quadrotor.urdf.xacro
+[10.280s] -- Symlinking: /workspace/install/drone_description/share/drone_description/config/controllers.yaml
+[10.343s] -- Symlinking: /workspace/install/drone_description/share/ament_index/resource_index/package_run_dependencies/drone_description
+[10.413s] -- Symlinking: /workspace/install/drone_description/share/ament_index/resource_index/parent_prefix_path/drone_description
+[10.473s] -- Symlinking: /workspace/install/drone_description/share/drone_description/environment/ament_prefix_path.sh
+[10.519s] -- Symlinking: /workspace/install/drone_description/share/drone_description/environment/ament_prefix_path.dsv
+[10.569s] -- Symlinking: /workspace/install/drone_description/share/drone_description/environment/path.sh
+[10.611s] -- Symlinking: /workspace/install/drone_description/share/drone_description/environment/path.dsv
+[10.652s] -- Symlinking: /workspace/install/drone_description/share/drone_description/local_setup.bash
+[10.693s] -- Symlinking: /workspace/install/drone_description/share/drone_description/local_setup.sh
+[10.732s] -- Symlinking: /workspace/install/drone_description/share/drone_description/local_setup.zsh
+[10.771s] -- Symlinking: /workspace/install/drone_description/share/drone_description/local_setup.dsv
+[10.808s] -- Symlinking: /workspace/install/drone_description/share/drone_description/package.dsv
+[10.870s] -- Symlinking: /workspace/install/drone_description/share/ament_index/resource_index/packages/drone_description
+[10.938s] -- Symlinking: /workspace/install/drone_description/share/drone_description/cmake/drone_descriptionConfig.cmake
+[10.980s] -- Symlinking: /workspace/install/drone_description/share/drone_description/cmake/drone_descriptionConfig-version.cmake
+[11.019s] -- Symlinking: /workspace/install/drone_description/share/drone_description/package.xml
+[11.054s] Invoked command in '/workspace/build/drone_description' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/workspace/install/drone_mission_planner:/opt/ros/jazzy /usr/bin/cmake --install /workspace/build/drone_description

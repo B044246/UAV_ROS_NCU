@@ -1,0 +1,2 @@
+Invoking command in '/workspace/build/simulink_drone_core': /usr/bin/cmake /workspace/src/simulink_drone_core -DCMAKE_INSTALL_PREFIX=/workspace/install/simulink_drone_core
+Invoked command in '/workspace/build/simulink_drone_core' returned '1': /usr/bin/cmake /workspace/src/simulink_drone_core -DCMAKE_INSTALL_PREFIX=/workspace/install/simulink_drone_core

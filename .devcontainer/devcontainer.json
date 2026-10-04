@@ -1,0 +1,24 @@
+ {
+    "name": "ROS 2 Drone Environment",
+    "build": {
+        "dockerfile": "Dockerfile"
+    },
+    "workspaceFolder": "/workspace",
+    "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "ms-vscode.cpptools",
+                "ms-iot.vscode-ros",
+                "ms-python.python"
+            ]
+        }
+    },
+    "runArgs": [
+        "--net=host",
+        "-e", "DISPLAY=${env:DISPLAY}",
+        "-e", "NVIDIA_DRIVER_CAPABILITIES=all",
+        "-v", "/tmp/.X11-unix:/tmp/.X11-unix",
+        "--gpus", "all"
+    ]
+}

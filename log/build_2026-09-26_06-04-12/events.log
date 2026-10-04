@@ -1,0 +1,221 @@
+[0.000000] (-) TimerEvent: {}
+[0.000363] (drone_dashboard) JobQueued: {'identifier': 'drone_dashboard', 'dependencies': OrderedDict()}
+[0.000981] (drone_mission_planner) JobQueued: {'identifier': 'drone_mission_planner', 'dependencies': OrderedDict()}
+[0.001187] (simulink_drone_core) JobQueued: {'identifier': 'simulink_drone_core', 'dependencies': OrderedDict()}
+[0.001381] (drone_dashboard) JobStarted: {'identifier': 'drone_dashboard'}
+[0.070392] (drone_mission_planner) JobStarted: {'identifier': 'drone_mission_planner'}
+[0.098795] (-) TimerEvent: {}
+[0.165593] (simulink_drone_core) JobStarted: {'identifier': 'simulink_drone_core'}
+[0.198912] (-) TimerEvent: {}
+[0.225948] (drone_dashboard) JobProgress: {'identifier': 'drone_dashboard', 'progress': 'cmake'}
+[0.242995] (drone_dashboard) JobProgress: {'identifier': 'drone_dashboard', 'progress': 'build'}
+[0.247271] (drone_dashboard) Command: {'cmd': ['/usr/bin/cmake', '--build', '/workspace/build/drone_dashboard', '--', '-j12', '-l12'], 'cwd': '/workspace/build/drone_dashboard', 'env': OrderedDict({'PYTHON_BASIC_REPL': '1', 'GZ_SIM_RESOURCE_PATH': '/opt/ros/jazzy/share', 'GZ_CONFIG_PATH': '/opt/ros/jazzy/opt/gz_sim_vendor/share/gz:/opt/ros/jazzy/opt/sdformat_vendor/share/gz:/opt/ros/jazzy/opt/gz_gui_vendor/share/gz:/opt/ros/jazzy/opt/gz_transport_vendor/share/gz:/opt/ros/jazzy/opt/gz_rendering_vendor/share/gz:/opt/ros/jazzy/opt/gz_plugin_vendor/share/gz:/opt/ros/jazzy/opt/gz_fuel_tools_vendor/share/gz:/opt/ros/jazzy/opt/gz_msgs_vendor/share/gz:/opt/ros/jazzy/opt/gz_common_vendor/share/gz', 'HOSTNAME': 'docker-desktop', 'GIT_ASKPASS': '/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/extensions/git/dist/askpass.sh', 'SHLVL': '2', 'LD_LIBRARY_PATH': '/opt/ros/jazzy/opt/gz_sim_vendor/lib:/opt/ros/jazzy/opt/gz_sensors_vendor/lib:/opt/ros/jazzy/opt/gz_physics_vendor/lib:/opt/ros/jazzy/opt/sdformat_vendor/lib:/opt/ros/jazzy/opt/rviz_ogre_vendor/lib:/opt/ros/jazzy/lib/x86_64-linux-gnu:/opt/ros/jazzy/opt/gz_gui_vendor/lib:/opt/ros/jazzy/opt/gz_transport_vendor/lib:/opt/ros/jazzy/opt/gz_rendering_vendor/lib:/opt/ros/jazzy/opt/gz_plugin_vendor/lib:/opt/ros/jazzy/opt/gz_fuel_tools_vendor/lib:/opt/ros/jazzy/opt/gz_msgs_vendor/lib:/opt/ros/jazzy/opt/gz_common_vendor/lib:/opt/ros/jazzy/opt/gz_math_vendor/lib:/opt/ros/jazzy/opt/gz_utils_vendor/lib:/opt/ros/jazzy/opt/gz_tools_vendor/lib:/opt/ros/jazzy/opt/gz_ogre_next_vendor/lib:/opt/ros/jazzy/opt/gz_dartsim_vendor/lib:/opt/ros/jazzy/opt/gz_cmake_vendor/lib:/opt/ros/jazzy/lib', 'BROWSER': '/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/bin/helpers/browser.sh', 'HOME': '/root', 'OLDPWD': '/workspace', 'TERM_PROGRAM_VERSION': '1.137.0', 'VSCODE_IPC_HOOK_CLI': '/tmp/vscode-ipc-5978938d-6624-44d2-a82c-8bf952401a3f.sock', 'ROS_PYTHON_VERSION': '3', 'VSCODE_GIT_ASKPASS_MAIN': '/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/extensions/git/dist/askpass-main.js', 'VSCODE_GIT_ASKPASS_NODE': '/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/node', 'VSCODE_PYTHON_AUTOACTIVATE_GUARD': '1', 'COLORTERM': 'truecolor', 'REMOTE_CONTAINERS': 'true', 'WAYLAND_DISPLAY': 'vscode-wayland-bfa833ae-c792-4414-a5e1-c55217456795.sock', 'COLCON_PREFIX_PATH': '/workspace/install', 'ROS_DISTRO': 'jazzy', 'REMOTE_CONTAINERS_IPC': '/tmp/vscode-remote-containers-ipc-2cea8968-1079-4634-bb85-f0cb9d9dc16e.sock', '_': '/usr/bin/colcon', 'ROS_VERSION': '2', 'TERM': 'xterm-256color', 'PATH': '/opt/ros/jazzy/opt/gz_msgs_vendor/bin:/opt/ros/jazzy/opt/gz_tools_vendor/bin:/opt/ros/jazzy/opt/gz_ogre_next_vendor/bin:/opt/ros/jazzy/bin:/root/.vscode-server/data/User/globalStorage/github.copilot-chat/debugCommand:/root/.vscode-server/data/User/globalStorage/github.copilot-chat/copilotCli:/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/bin/remote-cli:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'XDG_RUNTIME_DIR': '/tmp/user/0', 'REMOTE_CONTAINERS_SOCKETS': '["/root/.gnupg/S.gpg-agent"]', 'DISPLAY': '1', 'LANG': 'C.UTF-8', 'PYTHONSTARTUP': '/root/.vscode-server/data/User/workspaceStorage/631de4d693c0449f6a60206428d2980a-1/ms-python.python/pythonrc.py', 'LS_COLORS': 'rs=0:di=01;34:ln=01;36:mh=00:pi=40;33:so=01;35:do=01;35:bd=40;33;01:cd=40;33;01:or=40;31;01:mi=00:su=37;41:sg=30;43:ca=00:tw=30;42:ow=34;42:st=37;44:ex=01;32:*.tar=01;31:*.tgz=01;31:*.arc=01;31:*.arj=01;31:*.taz=01;31:*.lha=01;31:*.lz4=01;31:*.lzh=01;31:*.lzma=01;31:*.tlz=01;31:*.txz=01;31:*.tzo=01;31:*.t7z=01;31:*.zip=01;31:*.z=01;31:*.dz=01;31:*.gz=01;31:*.lrz=01;31:*.lz=01;31:*.lzo=01;31:*.xz=01;31:*.zst=01;31:*.tzst=01;31:*.bz2=01;31:*.bz=01;31:*.tbz=01;31:*.tbz2=01;31:*.tz=01;31:*.deb=01;31:*.rpm=01;31:*.jar=01;31:*.war=01;31:*.ear=01;31:*.sar=01;31:*.rar=01;31:*.alz=01;31:*.ace=01;31:*.zoo=01;31:*.cpio=01;31:*.7z=01;31:*.rz=01;31:*.cab=01;31:*.wim=01;31:*.swm=01;31:*.dwm=01;31:*.esd=01;31:*.avif=01;35:*.jpg=01;35:*.jpeg=01;35:*.mjpg=01;35:*.mjpeg=01;35:*.gif=01;35:*.bmp=01;35:*.pbm=01;35:*.pgm=01;35:*.ppm=01;35:*.tga=01;35:*.xbm=01;35:*.xpm=01;35:*.tif=01;35:*.tiff=01;35:*.png=01;35:*.svg=01;35:*.svgz=01;35:*.mng=01;35:*.pcx=01;35:*.mov=01;35:*.mpg=01;35:*.mpeg=01;35:*.m2v=01;35:*.mkv=01;35:*.webm=01;35:*.webp=01;35:*.ogm=01;35:*.mp4=01;35:*.m4v=01;35:*.mp4v=01;35:*.vob=01;35:*.qt=01;35:*.nuv=01;35:*.wmv=01;35:*.asf=01;35:*.rm=01;35:*.rmvb=01;35:*.flc=01;35:*.avi=01;35:*.fli=01;35:*.flv=01;35:*.gl=01;35:*.dl=01;35:*.xcf=01;35:*.xwd=01;35:*.yuv=01;35:*.cgm=01;35:*.emf=01;35:*.ogv=01;35:*.ogx=01;35:*.aac=00;36:*.au=00;36:*.flac=00;36:*.m4a=00;36:*.mid=00;36:*.midi=00;36:*.mka=00;36:*.mp3=00;36:*.mpc=00;36:*.ogg=00;36:*.ra=00;36:*.wav=00;36:*.oga=00;36:*.opus=00;36:*.spx=00;36:*.xspf=00;36:*~=00;90:*#=00;90:*.bak=00;90:*.crdownload=00;90:*.dpkg-dist=00;90:*.dpkg-new=00;90:*.dpkg-old=00;90:*.dpkg-tmp=00;90:*.old=00;90:*.orig=00;90:*.part=00;90:*.rej=00;90:*.rpmnew=00;90:*.rpmorig=00;90:*.rpmsave=00;90:*.swp=00;90:*.tmp=00;90:*.ucf-dist=00;90:*.ucf-new=00;90:*.ucf-old=00;90:', 'VSCODE_GIT_IPC_HANDLE': '/tmp/user/0/vscode-git-01c3304939.sock', 'TERM_PROGRAM': 'vscode', 'AMENT_PREFIX_PATH': '/workspace/install/drone_mission_planner:/workspace/install/drone_dashboard:/opt/ros/jazzy', 'SHELL': '/bin/bash', 'ROS_AUTOMATIC_DISCOVERY_RANGE': 'SUBNET', 'VSCODE_GIT_ASKPASS_EXTRA_ARGS': '', 'PWD': '/workspace/build/drone_dashboard', 'LC_ALL': 'C.UTF-8', 'COPILOT_DEBUG_NONCE': '66e3b34a0160bcb083d4e8059878115c', 'PYTHONPATH': '/workspace/install/drone_mission_planner/lib/python3.12/site-packages:/opt/ros/jazzy/lib/python3.12/site-packages', 'COLCON': '1', 'CMAKE_PREFIX_PATH': '/workspace/install/drone_dashboard:/opt/ros/jazzy/opt/gz_sim_vendor:/opt/ros/jazzy/opt/gz_sensors_vendor:/opt/ros/jazzy/opt/gz_physics_vendor:/opt/ros/jazzy/opt/sdformat_vendor:/opt/ros/jazzy/opt/gz_gui_vendor:/opt/ros/jazzy/opt/gz_transport_vendor:/opt/ros/jazzy/opt/gz_rendering_vendor:/opt/ros/jazzy/opt/gz_plugin_vendor:/opt/ros/jazzy/opt/gz_fuel_tools_vendor:/opt/ros/jazzy/opt/gz_msgs_vendor:/opt/ros/jazzy/opt/gz_common_vendor:/opt/ros/jazzy/opt/gz_math_vendor:/opt/ros/jazzy/opt/gz_utils_vendor:/opt/ros/jazzy/opt/gz_tools_vendor:/opt/ros/jazzy/opt/gz_ogre_next_vendor:/opt/ros/jazzy/opt/gz_dartsim_vendor:/opt/ros/jazzy/opt/gz_cmake_vendor:/workspace/install/drone_mission_planner:/opt/ros/jazzy'}), 'shell': False}
+[0.299058] (-) TimerEvent: {}
+[0.399553] (-) TimerEvent: {}
+[0.500058] (-) TimerEvent: {}
+[0.600557] (-) TimerEvent: {}
+[0.701155] (-) TimerEvent: {}
+[0.801715] (-) TimerEvent: {}
+[0.867088] (simulink_drone_core) JobProgress: {'identifier': 'simulink_drone_core', 'progress': 'cmake'}
+[0.898537] (simulink_drone_core) Command: {'cmd': ['/usr/bin/cmake', '/workspace/src/simulink_drone_core', '-DCMAKE_INSTALL_PREFIX=/workspace/install/simulink_drone_core'], 'cwd': '/workspace/build/simulink_drone_core', 'env': OrderedDict({'PYTHON_BASIC_REPL': '1', 'GZ_SIM_RESOURCE_PATH': '/opt/ros/jazzy/share', 'GZ_CONFIG_PATH': '/opt/ros/jazzy/opt/gz_sim_vendor/share/gz:/opt/ros/jazzy/opt/sdformat_vendor/share/gz:/opt/ros/jazzy/opt/gz_gui_vendor/share/gz:/opt/ros/jazzy/opt/gz_transport_vendor/share/gz:/opt/ros/jazzy/opt/gz_rendering_vendor/share/gz:/opt/ros/jazzy/opt/gz_plugin_vendor/share/gz:/opt/ros/jazzy/opt/gz_fuel_tools_vendor/share/gz:/opt/ros/jazzy/opt/gz_msgs_vendor/share/gz:/opt/ros/jazzy/opt/gz_common_vendor/share/gz', 'HOSTNAME': 'docker-desktop', 'GIT_ASKPASS': '/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/extensions/git/dist/askpass.sh', 'SHLVL': '2', 'LD_LIBRARY_PATH': '/opt/ros/jazzy/opt/gz_sim_vendor/lib:/opt/ros/jazzy/opt/gz_sensors_vendor/lib:/opt/ros/jazzy/opt/gz_physics_vendor/lib:/opt/ros/jazzy/opt/sdformat_vendor/lib:/opt/ros/jazzy/opt/rviz_ogre_vendor/lib:/opt/ros/jazzy/lib/x86_64-linux-gnu:/opt/ros/jazzy/opt/gz_gui_vendor/lib:/opt/ros/jazzy/opt/gz_transport_vendor/lib:/opt/ros/jazzy/opt/gz_rendering_vendor/lib:/opt/ros/jazzy/opt/gz_plugin_vendor/lib:/opt/ros/jazzy/opt/gz_fuel_tools_vendor/lib:/opt/ros/jazzy/opt/gz_msgs_vendor/lib:/opt/ros/jazzy/opt/gz_common_vendor/lib:/opt/ros/jazzy/opt/gz_math_vendor/lib:/opt/ros/jazzy/opt/gz_utils_vendor/lib:/opt/ros/jazzy/opt/gz_tools_vendor/lib:/opt/ros/jazzy/opt/gz_ogre_next_vendor/lib:/opt/ros/jazzy/opt/gz_dartsim_vendor/lib:/opt/ros/jazzy/opt/gz_cmake_vendor/lib:/opt/ros/jazzy/lib', 'BROWSER': '/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/bin/helpers/browser.sh', 'HOME': '/root', 'OLDPWD': '/workspace', 'TERM_PROGRAM_VERSION': '1.137.0', 'VSCODE_IPC_HOOK_CLI': '/tmp/vscode-ipc-5978938d-6624-44d2-a82c-8bf952401a3f.sock', 'ROS_PYTHON_VERSION': '3', 'VSCODE_GIT_ASKPASS_MAIN': '/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/extensions/git/dist/askpass-main.js', 'VSCODE_GIT_ASKPASS_NODE': '/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/node', 'VSCODE_PYTHON_AUTOACTIVATE_GUARD': '1', 'COLORTERM': 'truecolor', 'REMOTE_CONTAINERS': 'true', 'WAYLAND_DISPLAY': 'vscode-wayland-bfa833ae-c792-4414-a5e1-c55217456795.sock', 'COLCON_PREFIX_PATH': '/workspace/install', 'ROS_DISTRO': 'jazzy', 'REMOTE_CONTAINERS_IPC': '/tmp/vscode-remote-containers-ipc-2cea8968-1079-4634-bb85-f0cb9d9dc16e.sock', '_': '/usr/bin/colcon', 'ROS_VERSION': '2', 'TERM': 'xterm-256color', 'PATH': '/opt/ros/jazzy/opt/gz_msgs_vendor/bin:/opt/ros/jazzy/opt/gz_tools_vendor/bin:/opt/ros/jazzy/opt/gz_ogre_next_vendor/bin:/opt/ros/jazzy/bin:/root/.vscode-server/data/User/globalStorage/github.copilot-chat/debugCommand:/root/.vscode-server/data/User/globalStorage/github.copilot-chat/copilotCli:/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/bin/remote-cli:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'XDG_RUNTIME_DIR': '/tmp/user/0', 'REMOTE_CONTAINERS_SOCKETS': '["/root/.gnupg/S.gpg-agent"]', 'DISPLAY': '1', 'LANG': 'C.UTF-8', 'PYTHONSTARTUP': '/root/.vscode-server/data/User/workspaceStorage/631de4d693c0449f6a60206428d2980a-1/ms-python.python/pythonrc.py', 'LS_COLORS': 'rs=0:di=01;34:ln=01;36:mh=00:pi=40;33:so=01;35:do=01;35:bd=40;33;01:cd=40;33;01:or=40;31;01:mi=00:su=37;41:sg=30;43:ca=00:tw=30;42:ow=34;42:st=37;44:ex=01;32:*.tar=01;31:*.tgz=01;31:*.arc=01;31:*.arj=01;31:*.taz=01;31:*.lha=01;31:*.lz4=01;31:*.lzh=01;31:*.lzma=01;31:*.tlz=01;31:*.txz=01;31:*.tzo=01;31:*.t7z=01;31:*.zip=01;31:*.z=01;31:*.dz=01;31:*.gz=01;31:*.lrz=01;31:*.lz=01;31:*.lzo=01;31:*.xz=01;31:*.zst=01;31:*.tzst=01;31:*.bz2=01;31:*.bz=01;31:*.tbz=01;31:*.tbz2=01;31:*.tz=01;31:*.deb=01;31:*.rpm=01;31:*.jar=01;31:*.war=01;31:*.ear=01;31:*.sar=01;31:*.rar=01;31:*.alz=01;31:*.ace=01;31:*.zoo=01;31:*.cpio=01;31:*.7z=01;31:*.rz=01;31:*.cab=01;31:*.wim=01;31:*.swm=01;31:*.dwm=01;31:*.esd=01;31:*.avif=01;35:*.jpg=01;35:*.jpeg=01;35:*.mjpg=01;35:*.mjpeg=01;35:*.gif=01;35:*.bmp=01;35:*.pbm=01;35:*.pgm=01;35:*.ppm=01;35:*.tga=01;35:*.xbm=01;35:*.xpm=01;35:*.tif=01;35:*.tiff=01;35:*.png=01;35:*.svg=01;35:*.svgz=01;35:*.mng=01;35:*.pcx=01;35:*.mov=01;35:*.mpg=01;35:*.mpeg=01;35:*.m2v=01;35:*.mkv=01;35:*.webm=01;35:*.webp=01;35:*.ogm=01;35:*.mp4=01;35:*.m4v=01;35:*.mp4v=01;35:*.vob=01;35:*.qt=01;35:*.nuv=01;35:*.wmv=01;35:*.asf=01;35:*.rm=01;35:*.rmvb=01;35:*.flc=01;35:*.avi=01;35:*.fli=01;35:*.flv=01;35:*.gl=01;35:*.dl=01;35:*.xcf=01;35:*.xwd=01;35:*.yuv=01;35:*.cgm=01;35:*.emf=01;35:*.ogv=01;35:*.ogx=01;35:*.aac=00;36:*.au=00;36:*.flac=00;36:*.m4a=00;36:*.mid=00;36:*.midi=00;36:*.mka=00;36:*.mp3=00;36:*.mpc=00;36:*.ogg=00;36:*.ra=00;36:*.wav=00;36:*.oga=00;36:*.opus=00;36:*.spx=00;36:*.xspf=00;36:*~=00;90:*#=00;90:*.bak=00;90:*.crdownload=00;90:*.dpkg-dist=00;90:*.dpkg-new=00;90:*.dpkg-old=00;90:*.dpkg-tmp=00;90:*.old=00;90:*.orig=00;90:*.part=00;90:*.rej=00;90:*.rpmnew=00;90:*.rpmorig=00;90:*.rpmsave=00;90:*.swp=00;90:*.tmp=00;90:*.ucf-dist=00;90:*.ucf-new=00;90:*.ucf-old=00;90:', 'VSCODE_GIT_IPC_HANDLE': '/tmp/user/0/vscode-git-01c3304939.sock', 'TERM_PROGRAM': 'vscode', 'AMENT_PREFIX_PATH': '/workspace/install/drone_mission_planner:/workspace/install/drone_dashboard:/opt/ros/jazzy', 'SHELL': '/bin/bash', 'ROS_AUTOMATIC_DISCOVERY_RANGE': 'SUBNET', 'VSCODE_GIT_ASKPASS_EXTRA_ARGS': '', 'PWD': '/workspace/build/simulink_drone_core', 'LC_ALL': 'C.UTF-8', 'COPILOT_DEBUG_NONCE': '66e3b34a0160bcb083d4e8059878115c', 'PYTHONPATH': '/workspace/install/drone_mission_planner/lib/python3.12/site-packages:/opt/ros/jazzy/lib/python3.12/site-packages', 'COLCON': '1', 'CMAKE_PREFIX_PATH': '/workspace/install/drone_dashboard:/opt/ros/jazzy/opt/gz_sim_vendor:/opt/ros/jazzy/opt/gz_sensors_vendor:/opt/ros/jazzy/opt/gz_physics_vendor:/opt/ros/jazzy/opt/sdformat_vendor:/opt/ros/jazzy/opt/gz_gui_vendor:/opt/ros/jazzy/opt/gz_transport_vendor:/opt/ros/jazzy/opt/gz_rendering_vendor:/opt/ros/jazzy/opt/gz_plugin_vendor:/opt/ros/jazzy/opt/gz_fuel_tools_vendor:/opt/ros/jazzy/opt/gz_msgs_vendor:/opt/ros/jazzy/opt/gz_common_vendor:/opt/ros/jazzy/opt/gz_math_vendor:/opt/ros/jazzy/opt/gz_utils_vendor:/opt/ros/jazzy/opt/gz_tools_vendor:/opt/ros/jazzy/opt/gz_ogre_next_vendor:/opt/ros/jazzy/opt/gz_dartsim_vendor:/opt/ros/jazzy/opt/gz_cmake_vendor'}), 'shell': False}
+[0.907730] (-) TimerEvent: {}
+[0.908107] (drone_dashboard) CommandEnded: {'returncode': 0}
+[0.916567] (drone_dashboard) JobProgress: {'identifier': 'drone_dashboard', 'progress': 'install'}
+[0.940377] (drone_dashboard) Command: {'cmd': ['/usr/bin/cmake', '--install', '/workspace/build/drone_dashboard'], 'cwd': '/workspace/build/drone_dashboard', 'env': OrderedDict({'PYTHON_BASIC_REPL': '1', 'GZ_SIM_RESOURCE_PATH': '/opt/ros/jazzy/share', 'GZ_CONFIG_PATH': '/opt/ros/jazzy/opt/gz_sim_vendor/share/gz:/opt/ros/jazzy/opt/sdformat_vendor/share/gz:/opt/ros/jazzy/opt/gz_gui_vendor/share/gz:/opt/ros/jazzy/opt/gz_transport_vendor/share/gz:/opt/ros/jazzy/opt/gz_rendering_vendor/share/gz:/opt/ros/jazzy/opt/gz_plugin_vendor/share/gz:/opt/ros/jazzy/opt/gz_fuel_tools_vendor/share/gz:/opt/ros/jazzy/opt/gz_msgs_vendor/share/gz:/opt/ros/jazzy/opt/gz_common_vendor/share/gz', 'HOSTNAME': 'docker-desktop', 'GIT_ASKPASS': '/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/extensions/git/dist/askpass.sh', 'SHLVL': '2', 'LD_LIBRARY_PATH': '/opt/ros/jazzy/opt/gz_sim_vendor/lib:/opt/ros/jazzy/opt/gz_sensors_vendor/lib:/opt/ros/jazzy/opt/gz_physics_vendor/lib:/opt/ros/jazzy/opt/sdformat_vendor/lib:/opt/ros/jazzy/opt/rviz_ogre_vendor/lib:/opt/ros/jazzy/lib/x86_64-linux-gnu:/opt/ros/jazzy/opt/gz_gui_vendor/lib:/opt/ros/jazzy/opt/gz_transport_vendor/lib:/opt/ros/jazzy/opt/gz_rendering_vendor/lib:/opt/ros/jazzy/opt/gz_plugin_vendor/lib:/opt/ros/jazzy/opt/gz_fuel_tools_vendor/lib:/opt/ros/jazzy/opt/gz_msgs_vendor/lib:/opt/ros/jazzy/opt/gz_common_vendor/lib:/opt/ros/jazzy/opt/gz_math_vendor/lib:/opt/ros/jazzy/opt/gz_utils_vendor/lib:/opt/ros/jazzy/opt/gz_tools_vendor/lib:/opt/ros/jazzy/opt/gz_ogre_next_vendor/lib:/opt/ros/jazzy/opt/gz_dartsim_vendor/lib:/opt/ros/jazzy/opt/gz_cmake_vendor/lib:/opt/ros/jazzy/lib', 'BROWSER': '/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/bin/helpers/browser.sh', 'HOME': '/root', 'OLDPWD': '/workspace', 'TERM_PROGRAM_VERSION': '1.137.0', 'VSCODE_IPC_HOOK_CLI': '/tmp/vscode-ipc-5978938d-6624-44d2-a82c-8bf952401a3f.sock', 'ROS_PYTHON_VERSION': '3', 'VSCODE_GIT_ASKPASS_MAIN': '/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/extensions/git/dist/askpass-main.js', 'VSCODE_GIT_ASKPASS_NODE': '/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/node', 'VSCODE_PYTHON_AUTOACTIVATE_GUARD': '1', 'COLORTERM': 'truecolor', 'REMOTE_CONTAINERS': 'true', 'WAYLAND_DISPLAY': 'vscode-wayland-bfa833ae-c792-4414-a5e1-c55217456795.sock', 'COLCON_PREFIX_PATH': '/workspace/install', 'ROS_DISTRO': 'jazzy', 'REMOTE_CONTAINERS_IPC': '/tmp/vscode-remote-containers-ipc-2cea8968-1079-4634-bb85-f0cb9d9dc16e.sock', '_': '/usr/bin/colcon', 'ROS_VERSION': '2', 'TERM': 'xterm-256color', 'PATH': '/opt/ros/jazzy/opt/gz_msgs_vendor/bin:/opt/ros/jazzy/opt/gz_tools_vendor/bin:/opt/ros/jazzy/opt/gz_ogre_next_vendor/bin:/opt/ros/jazzy/bin:/root/.vscode-server/data/User/globalStorage/github.copilot-chat/debugCommand:/root/.vscode-server/data/User/globalStorage/github.copilot-chat/copilotCli:/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/bin/remote-cli:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'XDG_RUNTIME_DIR': '/tmp/user/0', 'REMOTE_CONTAINERS_SOCKETS': '["/root/.gnupg/S.gpg-agent"]', 'DISPLAY': '1', 'LANG': 'C.UTF-8', 'PYTHONSTARTUP': '/root/.vscode-server/data/User/workspaceStorage/631de4d693c0449f6a60206428d2980a-1/ms-python.python/pythonrc.py', 'LS_COLORS': 'rs=0:di=01;34:ln=01;36:mh=00:pi=40;33:so=01;35:do=01;35:bd=40;33;01:cd=40;33;01:or=40;31;01:mi=00:su=37;41:sg=30;43:ca=00:tw=30;42:ow=34;42:st=37;44:ex=01;32:*.tar=01;31:*.tgz=01;31:*.arc=01;31:*.arj=01;31:*.taz=01;31:*.lha=01;31:*.lz4=01;31:*.lzh=01;31:*.lzma=01;31:*.tlz=01;31:*.txz=01;31:*.tzo=01;31:*.t7z=01;31:*.zip=01;31:*.z=01;31:*.dz=01;31:*.gz=01;31:*.lrz=01;31:*.lz=01;31:*.lzo=01;31:*.xz=01;31:*.zst=01;31:*.tzst=01;31:*.bz2=01;31:*.bz=01;31:*.tbz=01;31:*.tbz2=01;31:*.tz=01;31:*.deb=01;31:*.rpm=01;31:*.jar=01;31:*.war=01;31:*.ear=01;31:*.sar=01;31:*.rar=01;31:*.alz=01;31:*.ace=01;31:*.zoo=01;31:*.cpio=01;31:*.7z=01;31:*.rz=01;31:*.cab=01;31:*.wim=01;31:*.swm=01;31:*.dwm=01;31:*.esd=01;31:*.avif=01;35:*.jpg=01;35:*.jpeg=01;35:*.mjpg=01;35:*.mjpeg=01;35:*.gif=01;35:*.bmp=01;35:*.pbm=01;35:*.pgm=01;35:*.ppm=01;35:*.tga=01;35:*.xbm=01;35:*.xpm=01;35:*.tif=01;35:*.tiff=01;35:*.png=01;35:*.svg=01;35:*.svgz=01;35:*.mng=01;35:*.pcx=01;35:*.mov=01;35:*.mpg=01;35:*.mpeg=01;35:*.m2v=01;35:*.mkv=01;35:*.webm=01;35:*.webp=01;35:*.ogm=01;35:*.mp4=01;35:*.m4v=01;35:*.mp4v=01;35:*.vob=01;35:*.qt=01;35:*.nuv=01;35:*.wmv=01;35:*.asf=01;35:*.rm=01;35:*.rmvb=01;35:*.flc=01;35:*.avi=01;35:*.fli=01;35:*.flv=01;35:*.gl=01;35:*.dl=01;35:*.xcf=01;35:*.xwd=01;35:*.yuv=01;35:*.cgm=01;35:*.emf=01;35:*.ogv=01;35:*.ogx=01;35:*.aac=00;36:*.au=00;36:*.flac=00;36:*.m4a=00;36:*.mid=00;36:*.midi=00;36:*.mka=00;36:*.mp3=00;36:*.mpc=00;36:*.ogg=00;36:*.ra=00;36:*.wav=00;36:*.oga=00;36:*.opus=00;36:*.spx=00;36:*.xspf=00;36:*~=00;90:*#=00;90:*.bak=00;90:*.crdownload=00;90:*.dpkg-dist=00;90:*.dpkg-new=00;90:*.dpkg-old=00;90:*.dpkg-tmp=00;90:*.old=00;90:*.orig=00;90:*.part=00;90:*.rej=00;90:*.rpmnew=00;90:*.rpmorig=00;90:*.rpmsave=00;90:*.swp=00;90:*.tmp=00;90:*.ucf-dist=00;90:*.ucf-new=00;90:*.ucf-old=00;90:', 'VSCODE_GIT_IPC_HANDLE': '/tmp/user/0/vscode-git-01c3304939.sock', 'TERM_PROGRAM': 'vscode', 'AMENT_PREFIX_PATH': '/workspace/install/drone_mission_planner:/workspace/install/drone_dashboard:/opt/ros/jazzy', 'SHELL': '/bin/bash', 'ROS_AUTOMATIC_DISCOVERY_RANGE': 'SUBNET', 'VSCODE_GIT_ASKPASS_EXTRA_ARGS': '', 'PWD': '/workspace/build/drone_dashboard', 'LC_ALL': 'C.UTF-8', 'COPILOT_DEBUG_NONCE': '66e3b34a0160bcb083d4e8059878115c', 'PYTHONPATH': '/workspace/install/drone_mission_planner/lib/python3.12/site-packages:/opt/ros/jazzy/lib/python3.12/site-packages', 'COLCON': '1', 'CMAKE_PREFIX_PATH': '/workspace/install/drone_dashboard:/opt/ros/jazzy/opt/gz_sim_vendor:/opt/ros/jazzy/opt/gz_sensors_vendor:/opt/ros/jazzy/opt/gz_physics_vendor:/opt/ros/jazzy/opt/sdformat_vendor:/opt/ros/jazzy/opt/gz_gui_vendor:/opt/ros/jazzy/opt/gz_transport_vendor:/opt/ros/jazzy/opt/gz_rendering_vendor:/opt/ros/jazzy/opt/gz_plugin_vendor:/opt/ros/jazzy/opt/gz_fuel_tools_vendor:/opt/ros/jazzy/opt/gz_msgs_vendor:/opt/ros/jazzy/opt/gz_common_vendor:/opt/ros/jazzy/opt/gz_math_vendor:/opt/ros/jazzy/opt/gz_utils_vendor:/opt/ros/jazzy/opt/gz_tools_vendor:/opt/ros/jazzy/opt/gz_ogre_next_vendor:/opt/ros/jazzy/opt/gz_dartsim_vendor:/opt/ros/jazzy/opt/gz_cmake_vendor:/workspace/install/drone_mission_planner:/opt/ros/jazzy'}), 'shell': False}
+[0.961218] (drone_dashboard) StdoutLine: {'line': b'-- Install configuration: ""\n'}
+[0.989464] (drone_dashboard) StdoutLine: {'line': b'-- Up-to-date: /workspace/install/drone_dashboard/share/ament_index/resource_index/package_run_dependencies/drone_dashboard\n'}
+[1.007925] (-) TimerEvent: {}
+[1.024014] (drone_dashboard) StdoutLine: {'line': b'-- Up-to-date: /workspace/install/drone_dashboard/share/ament_index/resource_index/parent_prefix_path/drone_dashboard\n'}
+[1.040431] (drone_dashboard) StdoutLine: {'line': b'-- Up-to-date: /workspace/install/drone_dashboard/share/drone_dashboard/environment/ament_prefix_path.sh\n'}
+[1.062033] (drone_dashboard) StdoutLine: {'line': b'-- Up-to-date: /workspace/install/drone_dashboard/share/drone_dashboard/environment/ament_prefix_path.dsv\n'}
+[1.077468] (drone_dashboard) StdoutLine: {'line': b'-- Up-to-date: /workspace/install/drone_dashboard/share/drone_dashboard/environment/path.sh\n'}
+[1.101696] (drone_dashboard) StdoutLine: {'line': b'-- Up-to-date: /workspace/install/drone_dashboard/share/drone_dashboard/environment/path.dsv\n'}
+[1.108086] (-) TimerEvent: {}
+[1.124174] (drone_dashboard) StdoutLine: {'line': b'-- Up-to-date: /workspace/install/drone_dashboard/share/drone_dashboard/local_setup.bash\n'}
+[1.144032] (drone_dashboard) StdoutLine: {'line': b'-- Up-to-date: /workspace/install/drone_dashboard/share/drone_dashboard/local_setup.sh\n'}
+[1.165198] (drone_dashboard) StdoutLine: {'line': b'-- Up-to-date: /workspace/install/drone_dashboard/share/drone_dashboard/local_setup.zsh\n'}
+[1.185679] (drone_dashboard) StdoutLine: {'line': b'-- Up-to-date: /workspace/install/drone_dashboard/share/drone_dashboard/local_setup.dsv\n'}
+[1.205189] (drone_dashboard) StdoutLine: {'line': b'-- Installing: /workspace/install/drone_dashboard/share/drone_dashboard/package.dsv\n'}
+[1.208186] (-) TimerEvent: {}
+[1.281894] (simulink_drone_core) StdoutLine: {'line': b'-- The C compiler identification is GNU 13.3.0\n'}
+[1.292955] (drone_dashboard) StdoutLine: {'line': b'-- Up-to-date: /workspace/install/drone_dashboard/share/ament_index/resource_index/packages/drone_dashboard\n'}
+[1.308324] (-) TimerEvent: {}
+[1.316930] (drone_dashboard) StdoutLine: {'line': b'-- Up-to-date: /workspace/install/drone_dashboard/share/drone_dashboard/cmake/drone_dashboardConfig.cmake\n'}
+[1.334837] (drone_dashboard) StdoutLine: {'line': b'-- Up-to-date: /workspace/install/drone_dashboard/share/drone_dashboard/cmake/drone_dashboardConfig-version.cmake\n'}
+[1.355466] (drone_dashboard) StdoutLine: {'line': b'-- Up-to-date: /workspace/install/drone_dashboard/share/drone_dashboard/package.xml\n'}
+[1.366729] (drone_dashboard) CommandEnded: {'returncode': 0}
+[1.408461] (-) TimerEvent: {}
+[1.509000] (-) TimerEvent: {}
+[1.552668] (simulink_drone_core) StdoutLine: {'line': b'-- The CXX compiler identification is GNU 13.3.0\n'}
+[1.609113] (-) TimerEvent: {}
+[1.618946] (simulink_drone_core) StdoutLine: {'line': b'-- Detecting C compiler ABI info\n'}
+[1.709251] (-) TimerEvent: {}
+[1.809809] (-) TimerEvent: {}
+[1.910341] (-) TimerEvent: {}
+[1.927049] (drone_dashboard) JobEnded: {'identifier': 'drone_dashboard', 'rc': 0}
+[2.010436] (-) TimerEvent: {}
+[2.110913] (-) TimerEvent: {}
+[2.211400] (-) TimerEvent: {}
+[2.262695] (simulink_drone_core) StdoutLine: {'line': b'-- Detecting C compiler ABI info - done\n'}
+[2.297262] (simulink_drone_core) StdoutLine: {'line': b'-- Check for working C compiler: /usr/bin/cc - skipped\n'}
+[2.298215] (simulink_drone_core) StdoutLine: {'line': b'-- Detecting C compile features\n'}
+[2.299121] (simulink_drone_core) StdoutLine: {'line': b'-- Detecting C compile features - done\n'}
+[2.311509] (-) TimerEvent: {}
+[2.347992] (simulink_drone_core) StdoutLine: {'line': b'-- Detecting CXX compiler ABI info\n'}
+[2.411638] (-) TimerEvent: {}
+[2.481872] (drone_mission_planner) Command: {'cmd': ['/usr/bin/python3', '-W', 'ignore:setup.py install is deprecated', '-W', 'ignore:easy_install command is deprecated', 'setup.py', 'egg_info', '--egg-base', '../../build/drone_mission_planner', 'build', '--build-base', '/workspace/build/drone_mission_planner/build', 'install', '--record', '/workspace/build/drone_mission_planner/install.log', '--install-scripts', '$base/lib/drone_mission_planner', '--single-version-externally-managed', 'install_data'], 'cwd': '/workspace/src/drone_mission_planner', 'env': {'PYTHON_BASIC_REPL': '1', 'GZ_SIM_RESOURCE_PATH': '/opt/ros/jazzy/share', 'GZ_CONFIG_PATH': '/opt/ros/jazzy/opt/gz_sim_vendor/share/gz:/opt/ros/jazzy/opt/sdformat_vendor/share/gz:/opt/ros/jazzy/opt/gz_gui_vendor/share/gz:/opt/ros/jazzy/opt/gz_transport_vendor/share/gz:/opt/ros/jazzy/opt/gz_rendering_vendor/share/gz:/opt/ros/jazzy/opt/gz_plugin_vendor/share/gz:/opt/ros/jazzy/opt/gz_fuel_tools_vendor/share/gz:/opt/ros/jazzy/opt/gz_msgs_vendor/share/gz:/opt/ros/jazzy/opt/gz_common_vendor/share/gz', 'HOSTNAME': 'docker-desktop', 'GIT_ASKPASS': '/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/extensions/git/dist/askpass.sh', 'SHLVL': '2', 'LD_LIBRARY_PATH': '/opt/ros/jazzy/opt/gz_sim_vendor/lib:/opt/ros/jazzy/opt/gz_sensors_vendor/lib:/opt/ros/jazzy/opt/gz_physics_vendor/lib:/opt/ros/jazzy/opt/sdformat_vendor/lib:/opt/ros/jazzy/opt/rviz_ogre_vendor/lib:/opt/ros/jazzy/lib/x86_64-linux-gnu:/opt/ros/jazzy/opt/gz_gui_vendor/lib:/opt/ros/jazzy/opt/gz_transport_vendor/lib:/opt/ros/jazzy/opt/gz_rendering_vendor/lib:/opt/ros/jazzy/opt/gz_plugin_vendor/lib:/opt/ros/jazzy/opt/gz_fuel_tools_vendor/lib:/opt/ros/jazzy/opt/gz_msgs_vendor/lib:/opt/ros/jazzy/opt/gz_common_vendor/lib:/opt/ros/jazzy/opt/gz_math_vendor/lib:/opt/ros/jazzy/opt/gz_utils_vendor/lib:/opt/ros/jazzy/opt/gz_tools_vendor/lib:/opt/ros/jazzy/opt/gz_ogre_next_vendor/lib:/opt/ros/jazzy/opt/gz_dartsim_vendor/lib:/opt/ros/jazzy/opt/gz_cmake_vendor/lib:/opt/ros/jazzy/lib', 'BROWSER': '/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/bin/helpers/browser.sh', 'HOME': '/root', 'OLDPWD': '/workspace', 'TERM_PROGRAM_VERSION': '1.137.0', 'VSCODE_IPC_HOOK_CLI': '/tmp/vscode-ipc-5978938d-6624-44d2-a82c-8bf952401a3f.sock', 'ROS_PYTHON_VERSION': '3', 'VSCODE_GIT_ASKPASS_MAIN': '/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/extensions/git/dist/askpass-main.js', 'VSCODE_GIT_ASKPASS_NODE': '/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/node', 'VSCODE_PYTHON_AUTOACTIVATE_GUARD': '1', 'COLORTERM': 'truecolor', 'REMOTE_CONTAINERS': 'true', 'WAYLAND_DISPLAY': 'vscode-wayland-bfa833ae-c792-4414-a5e1-c55217456795.sock', 'COLCON_PREFIX_PATH': '/workspace/install', 'ROS_DISTRO': 'jazzy', 'REMOTE_CONTAINERS_IPC': '/tmp/vscode-remote-containers-ipc-2cea8968-1079-4634-bb85-f0cb9d9dc16e.sock', '_': '/usr/bin/colcon', 'ROS_VERSION': '2', 'TERM': 'xterm-256color', 'PATH': '/opt/ros/jazzy/opt/gz_msgs_vendor/bin:/opt/ros/jazzy/opt/gz_tools_vendor/bin:/opt/ros/jazzy/opt/gz_ogre_next_vendor/bin:/opt/ros/jazzy/bin:/root/.vscode-server/data/User/globalStorage/github.copilot-chat/debugCommand:/root/.vscode-server/data/User/globalStorage/github.copilot-chat/copilotCli:/vscode/vscode-server/bin/linux-x64/645f29cc3176500b4b5762ba887cf2a7f0ffdf2c/bin/remote-cli:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'XDG_RUNTIME_DIR': '/tmp/user/0', 'REMOTE_CONTAINERS_SOCKETS': '["/root/.gnupg/S.gpg-agent"]', 'DISPLAY': '1', 'LANG': 'C.UTF-8', 'PYTHONSTARTUP': '/root/.vscode-server/data/User/workspaceStorage/631de4d693c0449f6a60206428d2980a-1/ms-python.python/pythonrc.py', 'LS_COLORS': 'rs=0:di=01;34:ln=01;36:mh=00:pi=40;33:so=01;35:do=01;35:bd=40;33;01:cd=40;33;01:or=40;31;01:mi=00:su=37;41:sg=30;43:ca=00:tw=30;42:ow=34;42:st=37;44:ex=01;32:*.tar=01;31:*.tgz=01;31:*.arc=01;31:*.arj=01;31:*.taz=01;31:*.lha=01;31:*.lz4=01;31:*.lzh=01;31:*.lzma=01;31:*.tlz=01;31:*.txz=01;31:*.tzo=01;31:*.t7z=01;31:*.zip=01;31:*.z=01;31:*.dz=01;31:*.gz=01;31:*.lrz=01;31:*.lz=01;31:*.lzo=01;31:*.xz=01;31:*.zst=01;31:*.tzst=01;31:*.bz2=01;31:*.bz=01;31:*.tbz=01;31:*.tbz2=01;31:*.tz=01;31:*.deb=01;31:*.rpm=01;31:*.jar=01;31:*.war=01;31:*.ear=01;31:*.sar=01;31:*.rar=01;31:*.alz=01;31:*.ace=01;31:*.zoo=01;31:*.cpio=01;31:*.7z=01;31:*.rz=01;31:*.cab=01;31:*.wim=01;31:*.swm=01;31:*.dwm=01;31:*.esd=01;31:*.avif=01;35:*.jpg=01;35:*.jpeg=01;35:*.mjpg=01;35:*.mjpeg=01;35:*.gif=01;35:*.bmp=01;35:*.pbm=01;35:*.pgm=01;35:*.ppm=01;35:*.tga=01;35:*.xbm=01;35:*.xpm=01;35:*.tif=01;35:*.tiff=01;35:*.png=01;35:*.svg=01;35:*.svgz=01;35:*.mng=01;35:*.pcx=01;35:*.mov=01;35:*.mpg=01;35:*.mpeg=01;35:*.m2v=01;35:*.mkv=01;35:*.webm=01;35:*.webp=01;35:*.ogm=01;35:*.mp4=01;35:*.m4v=01;35:*.mp4v=01;35:*.vob=01;35:*.qt=01;35:*.nuv=01;35:*.wmv=01;35:*.asf=01;35:*.rm=01;35:*.rmvb=01;35:*.flc=01;35:*.avi=01;35:*.fli=01;35:*.flv=01;35:*.gl=01;35:*.dl=01;35:*.xcf=01;35:*.xwd=01;35:*.yuv=01;35:*.cgm=01;35:*.emf=01;35:*.ogv=01;35:*.ogx=01;35:*.aac=00;36:*.au=00;36:*.flac=00;36:*.m4a=00;36:*.mid=00;36:*.midi=00;36:*.mka=00;36:*.mp3=00;36:*.mpc=00;36:*.ogg=00;36:*.ra=00;36:*.wav=00;36:*.oga=00;36:*.opus=00;36:*.spx=00;36:*.xspf=00;36:*~=00;90:*#=00;90:*.bak=00;90:*.crdownload=00;90:*.dpkg-dist=00;90:*.dpkg-new=00;90:*.dpkg-old=00;90:*.dpkg-tmp=00;90:*.old=00;90:*.orig=00;90:*.part=00;90:*.rej=00;90:*.rpmnew=00;90:*.rpmorig=00;90:*.rpmsave=00;90:*.swp=00;90:*.tmp=00;90:*.ucf-dist=00;90:*.ucf-new=00;90:*.ucf-old=00;90:', 'VSCODE_GIT_IPC_HANDLE': '/tmp/user/0/vscode-git-01c3304939.sock', 'TERM_PROGRAM': 'vscode', 'AMENT_PREFIX_PATH': '/workspace/install/drone_mission_planner:/workspace/install/drone_dashboard:/opt/ros/jazzy', 'SHELL': '/bin/bash', 'ROS_AUTOMATIC_DISCOVERY_RANGE': 'SUBNET', 'VSCODE_GIT_ASKPASS_EXTRA_ARGS': '', 'PWD': '/workspace/build/drone_mission_planner', 'LC_ALL': 'C.UTF-8', 'COPILOT_DEBUG_NONCE': '66e3b34a0160bcb083d4e8059878115c', 'PYTHONPATH': '/workspace/build/drone_mission_planner/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/workspace/install/drone_mission_planner/lib/python3.12/site-packages:/workspace/install/drone_mission_planner/lib/python3.12/site-packages:/opt/ros/jazzy/lib/python3.12/site-packages', 'COLCON': '1', 'CMAKE_PREFIX_PATH': '/workspace/install/drone_dashboard:/opt/ros/jazzy/opt/gz_sim_vendor:/opt/ros/jazzy/opt/gz_sensors_vendor:/opt/ros/jazzy/opt/gz_physics_vendor:/opt/ros/jazzy/opt/sdformat_vendor:/opt/ros/jazzy/opt/gz_gui_vendor:/opt/ros/jazzy/opt/gz_transport_vendor:/opt/ros/jazzy/opt/gz_rendering_vendor:/opt/ros/jazzy/opt/gz_plugin_vendor:/opt/ros/jazzy/opt/gz_fuel_tools_vendor:/opt/ros/jazzy/opt/gz_msgs_vendor:/opt/ros/jazzy/opt/gz_common_vendor:/opt/ros/jazzy/opt/gz_math_vendor:/opt/ros/jazzy/opt/gz_utils_vendor:/opt/ros/jazzy/opt/gz_tools_vendor:/opt/ros/jazzy/opt/gz_ogre_next_vendor:/opt/ros/jazzy/opt/gz_dartsim_vendor:/opt/ros/jazzy/opt/gz_cmake_vendor'}, 'shell': False}
+[2.511751] (-) TimerEvent: {}
+[2.612312] (-) TimerEvent: {}
+[2.712918] (-) TimerEvent: {}
+[2.813447] (-) TimerEvent: {}
+[2.914023] (-) TimerEvent: {}
+[2.945853] (simulink_drone_core) StdoutLine: {'line': b'-- Detecting CXX compiler ABI info - done\n'}
+[2.981903] (simulink_drone_core) StdoutLine: {'line': b'-- Check for working CXX compiler: /usr/bin/c++ - skipped\n'}
+[2.982867] (simulink_drone_core) StdoutLine: {'line': b'-- Detecting CXX compile features\n'}
+[2.983736] (simulink_drone_core) StdoutLine: {'line': b'-- Detecting CXX compile features - done\n'}
+[3.014157] (-) TimerEvent: {}
+[3.091412] (simulink_drone_core) StdoutLine: {'line': b'-- Found ament_cmake: 2.5.6 (/opt/ros/jazzy/share/ament_cmake/cmake)\n'}
+[3.114275] (-) TimerEvent: {}
+[3.177778] (drone_mission_planner) StdoutLine: {'line': b'running egg_info\n'}
+[3.206994] (drone_mission_planner) StdoutLine: {'line': b'writing ../../build/drone_mission_planner/drone_mission_planner.egg-info/PKG-INFO\n'}
+[3.213010] (drone_mission_planner) StdoutLine: {'line': b'writing dependency_links to ../../build/drone_mission_planner/drone_mission_planner.egg-info/dependency_links.txt\n'}
+[3.214382] (-) TimerEvent: {}
+[3.220229] (drone_mission_planner) StdoutLine: {'line': b'writing requirements to ../../build/drone_mission_planner/drone_mission_planner.egg-info/requires.txt\n'}
+[3.223538] (drone_mission_planner) StdoutLine: {'line': b'writing top-level names to ../../build/drone_mission_planner/drone_mission_planner.egg-info/top_level.txt\n'}
+[3.304220] (drone_mission_planner) StdoutLine: {'line': b"reading manifest file '../../build/drone_mission_planner/drone_mission_planner.egg-info/SOURCES.txt'\n"}
+[3.314501] (-) TimerEvent: {}
+[3.359459] (drone_mission_planner) StdoutLine: {'line': b"writing manifest file '../../build/drone_mission_planner/drone_mission_planner.egg-info/SOURCES.txt'\n"}
+[3.362487] (drone_mission_planner) StdoutLine: {'line': b'running build\n'}
+[3.363424] (drone_mission_planner) StdoutLine: {'line': b'running build_py\n'}
+[3.378879] (drone_mission_planner) StdoutLine: {'line': b'running install\n'}
+[3.387511] (drone_mission_planner) StdoutLine: {'line': b'running install_lib\n'}
+[3.414641] (-) TimerEvent: {}
+[3.468887] (drone_mission_planner) StdoutLine: {'line': b'running install_data\n'}
+[3.492521] (drone_mission_planner) StdoutLine: {'line': b'running install_egg_info\n'}
+[3.514760] (-) TimerEvent: {}
+[3.524677] (drone_mission_planner) StdoutLine: {'line': b"removing '/workspace/install/drone_mission_planner/lib/python3.12/site-packages/drone_mission_planner-0.0.0-py3.12.egg-info' (and everything under it)\n"}
+[3.573102] (drone_mission_planner) StdoutLine: {'line': b'Copying ../../build/drone_mission_planner/drone_mission_planner.egg-info to /workspace/install/drone_mission_planner/lib/python3.12/site-packages/drone_mission_planner-0.0.0-py3.12.egg-info\n'}
+[3.614895] (-) TimerEvent: {}
+[3.715346] (-) TimerEvent: {}
+[3.751277] (drone_mission_planner) StdoutLine: {'line': b'running install_scripts\n'}
+[3.815480] (-) TimerEvent: {}
+[3.915988] (-) TimerEvent: {}
+[3.985955] (drone_mission_planner) StdoutLine: {'line': b"writing list of installed files to '/workspace/build/drone_mission_planner/install.log'\n"}
+[4.016547] (drone_mission_planner) CommandEnded: {'returncode': 0}
+[4.017538] (-) TimerEvent: {}
+[4.061137] (simulink_drone_core) StdoutLine: {'line': b'-- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter \n'}
+[4.117679] (-) TimerEvent: {}
+[4.218173] (-) TimerEvent: {}
+[4.278883] (drone_mission_planner) JobEnded: {'identifier': 'drone_mission_planner', 'rc': 0}
+[4.318308] (-) TimerEvent: {}
+[4.418838] (-) TimerEvent: {}
+[4.519391] (-) TimerEvent: {}
+[4.619958] (-) TimerEvent: {}
+[4.720467] (-) TimerEvent: {}
+[4.820987] (-) TimerEvent: {}
+[4.921606] (-) TimerEvent: {}
+[5.022105] (-) TimerEvent: {}
+[5.109979] (simulink_drone_core) StdoutLine: {'line': b'-- Found rclcpp: 28.1.21 (/opt/ros/jazzy/share/rclcpp/cmake)\n'}
+[5.122221] (-) TimerEvent: {}
+[5.222684] (-) TimerEvent: {}
+[5.323239] (-) TimerEvent: {}
+[5.423774] (-) TimerEvent: {}
+[5.524248] (-) TimerEvent: {}
+[5.624920] (-) TimerEvent: {}
+[5.684482] (simulink_drone_core) StdoutLine: {'line': b'-- Found rosidl_generator_c: 4.6.9 (/opt/ros/jazzy/share/rosidl_generator_c/cmake)\n'}
+[5.725092] (-) TimerEvent: {}
+[5.825619] (-) TimerEvent: {}
+[5.864762] (simulink_drone_core) StdoutLine: {'line': b'-- Found rosidl_generator_cpp: 4.6.9 (/opt/ros/jazzy/share/rosidl_generator_cpp/cmake)\n'}
+[5.925758] (-) TimerEvent: {}
+[6.026299] (-) TimerEvent: {}
+[6.056314] (simulink_drone_core) StdoutLine: {'line': b'-- Using all available rosidl_typesupport_c: rosidl_typesupport_fastrtps_c;rosidl_typesupport_introspection_c\n'}
+[6.126434] (-) TimerEvent: {}
+[6.226930] (-) TimerEvent: {}
+[6.252075] (simulink_drone_core) StdoutLine: {'line': b'-- Using all available rosidl_typesupport_cpp: rosidl_typesupport_fastrtps_cpp;rosidl_typesupport_introspection_cpp\n'}
+[6.327085] (-) TimerEvent: {}
+[6.427605] (-) TimerEvent: {}
+[6.528111] (-) TimerEvent: {}
+[6.628683] (-) TimerEvent: {}
+[6.729313] (-) TimerEvent: {}
+[6.829943] (-) TimerEvent: {}
+[6.907727] (simulink_drone_core) StdoutLine: {'line': b'-- Found rmw_implementation_cmake: 7.3.3 (/opt/ros/jazzy/share/rmw_implementation_cmake/cmake)\n'}
+[6.930085] (-) TimerEvent: {}
+[6.984208] (simulink_drone_core) StdoutLine: {'line': b'-- Found rmw_fastrtps_cpp: 8.4.4 (/opt/ros/jazzy/share/rmw_fastrtps_cpp/cmake)\n'}
+[7.030223] (-) TimerEvent: {}
+[7.130787] (-) TimerEvent: {}
+[7.231404] (-) TimerEvent: {}
+[7.331900] (-) TimerEvent: {}
+[7.432461] (-) TimerEvent: {}
+[7.487345] (simulink_drone_core) StdoutLine: {'line': b'-- Found OpenSSL: /usr/lib/x86_64-linux-gnu/libcrypto.so (found version "3.0.13")  \n'}
+[7.532584] (-) TimerEvent: {}
+[7.554966] (simulink_drone_core) StdoutLine: {'line': b'-- Found FastRTPS: /opt/ros/jazzy/include (Required is at least version "2.13") \n'}
+[7.613878] (simulink_drone_core) StdoutLine: {'line': b"-- Using RMW implementation 'rmw_fastrtps_cpp' as default\n"}
+[7.632692] (-) TimerEvent: {}
+[7.733185] (-) TimerEvent: {}
+[7.833764] (-) TimerEvent: {}
+[7.934313] (-) TimerEvent: {}
+[8.034829] (-) TimerEvent: {}
+[8.085839] (simulink_drone_core) StdoutLine: {'line': b'-- Found std_msgs: 5.3.8 (/opt/ros/jazzy/share/std_msgs/cmake)\n'}
+[8.134974] (-) TimerEvent: {}
+[8.158078] (simulink_drone_core) StdoutLine: {'line': b'-- Found geometry_msgs: 5.3.8 (/opt/ros/jazzy/share/geometry_msgs/cmake)\n'}
+[8.235132] (-) TimerEvent: {}
+[8.241406] (simulink_drone_core) StdoutLine: {'line': b'-- Found nav_msgs: 5.3.8 (/opt/ros/jazzy/share/nav_msgs/cmake)\n'}
+[8.335313] (-) TimerEvent: {}
+[8.336817] (simulink_drone_core) StdoutLine: {'line': b'-- Found tf2_ros: 0.36.21 (/opt/ros/jazzy/share/tf2_ros/cmake)\n'}
+[8.435447] (-) TimerEvent: {}
+[8.535911] (-) TimerEvent: {}
+[8.636522] (-) TimerEvent: {}
+[8.737060] (-) TimerEvent: {}
+[8.837739] (-) TimerEvent: {}
+[8.938268] (-) TimerEvent: {}
+[9.038833] (-) TimerEvent: {}
+[9.139398] (-) TimerEvent: {}
+[9.239945] (-) TimerEvent: {}
+[9.340498] (-) TimerEvent: {}
+[9.425419] (simulink_drone_core) StderrLine: {'line': b"Error parsing '/workspace/src/simulink_drone_core/package.xml':\n"}
+[9.426453] (simulink_drone_core) StderrLine: {'line': b'Traceback (most recent call last):\n'}
+[9.427240] (simulink_drone_core) StderrLine: {'line': b'  File "/usr/lib/python3/dist-packages/catkin_pkg/package.py", line 610, in parse_package_string\n'}
+[9.428055] (simulink_drone_core) StderrLine: {'line': b'    root = dom.parseString(data)\n'}
+[9.428880] (simulink_drone_core) StderrLine: {'line': b'           ^^^^^^^^^^^^^^^^^^^^^\n'}
+[9.429663] (simulink_drone_core) StderrLine: {'line': b'  File "/usr/lib/python3.12/xml/dom/minidom.py", line 1995, in parseString\n'}
+[9.430297] (simulink_drone_core) StderrLine: {'line': b'    return expatbuilder.parseString(string)\n'}
+[9.430981] (simulink_drone_core) StderrLine: {'line': b'           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n'}
+[9.431709] (simulink_drone_core) StderrLine: {'line': b'  File "/usr/lib/python3.12/xml/dom/expatbuilder.py", line 922, in parseString\n'}
+[9.432433] (simulink_drone_core) StderrLine: {'line': b'    return builder.parseString(string)\n'}
+[9.433154] (simulink_drone_core) StderrLine: {'line': b'           ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n'}
+[9.433871] (simulink_drone_core) StderrLine: {'line': b'  File "/usr/lib/python3.12/xml/dom/expatbuilder.py", line 220, in parseString\n'}
+[9.434821] (simulink_drone_core) StderrLine: {'line': b'    parser.Parse(string, True)\n'}
+[9.435658] (simulink_drone_core) StderrLine: {'line': b'xml.parsers.expat.ExpatError: no element found: line 1, column 0\n'}
+[9.436477] (simulink_drone_core) StderrLine: {'line': b'\n'}
+[9.437254] (simulink_drone_core) StderrLine: {'line': b'During handling of the above exception, another exception occurred:\n'}
+[9.437990] (simulink_drone_core) StderrLine: {'line': b'\n'}
+[9.438635] (simulink_drone_core) StderrLine: {'line': b'Traceback (most recent call last):\n'}
+[9.439258] (simulink_drone_core) StderrLine: {'line': b'  File "/opt/ros/jazzy/share/ament_cmake_core/cmake/core/package_xml_2_cmake.py", line 150, in <module>\n'}
+[9.439890] (simulink_drone_core) StderrLine: {'line': b'    main()\n'}
+[9.440708] (-) TimerEvent: {}
+[9.440996] (simulink_drone_core) StderrLine: {'line': b'  File "/opt/ros/jazzy/share/ament_cmake_core/cmake/core/package_xml_2_cmake.py", line 53, in main\n'}
+[9.441774] (simulink_drone_core) StderrLine: {'line': b'    raise e\n'}
+[9.442346] (simulink_drone_core) StderrLine: {'line': b'  File "/opt/ros/jazzy/share/ament_cmake_core/cmake/core/package_xml_2_cmake.py", line 49, in main\n'}
+[9.442978] (simulink_drone_core) StderrLine: {'line': b'    package = parse_package_string(\n'}
+[9.443792] (simulink_drone_core) StderrLine: {'line': b'              ^^^^^^^^^^^^^^^^^^^^^\n'}
+[9.444502] (simulink_drone_core) StderrLine: {'line': b'  File "/usr/lib/python3/dist-packages/catkin_pkg/package.py", line 612, in parse_package_string\n'}
+[9.445209] (simulink_drone_core) StderrLine: {'line': b"    raise InvalidPackage('The manifest contains invalid XML:\\n%s' % ex, filename)\n"}
+[9.445997] (simulink_drone_core) StderrLine: {'line': b"catkin_pkg.package.InvalidPackage: Error(s) in package '/workspace/src/simulink_drone_core/package.xml':\n"}
+[9.446779] (simulink_drone_core) StderrLine: {'line': b'The manifest contains invalid XML:\n'}
+[9.447463] (simulink_drone_core) StderrLine: {'line': b'no element found: line 1, column 0\n'}
+[9.448268] (simulink_drone_core) StderrLine: {'line': b'\x1b[31mCMake Error at /opt/ros/jazzy/share/ament_cmake_core/cmake/core/ament_package_xml.cmake:95 (message):\n'}
+[9.449093] (simulink_drone_core) StderrLine: {'line': b'  execute_process(/usr/bin/python3\n'}
+[9.449988] (simulink_drone_core) StderrLine: {'line': b'  /opt/ros/jazzy/share/ament_cmake_core/cmake/core/package_xml_2_cmake.py\n'}
+[9.450864] (simulink_drone_core) StderrLine: {'line': b'  /workspace/src/simulink_drone_core/package.xml\n'}
+[9.451717] (simulink_drone_core) StderrLine: {'line': b'  /workspace/build/simulink_drone_core/ament_cmake_core/package.cmake)\n'}
+[9.452899] (simulink_drone_core) StderrLine: {'line': b'  returned error code 1\n'}
+[9.453898] (simulink_drone_core) StderrLine: {'line': b'Call Stack (most recent call first):\n'}
+[9.454916] (simulink_drone_core) StderrLine: {'line': b'  /opt/ros/jazzy/share/ament_cmake_core/cmake/core/ament_package_xml.cmake:49 (_ament_package_xml)\n'}
+[9.455835] (simulink_drone_core) StderrLine: {'line': b'  /opt/ros/jazzy/share/ament_cmake_core/cmake/core/ament_package.cmake:63 (ament_package_xml)\n'}
+[9.456621] (simulink_drone_core) StderrLine: {'line': b'  CMakeLists.txt:41 (ament_package)\n'}
+[9.457434] (simulink_drone_core) StderrLine: {'line': b'\n'}
+[9.458221] (simulink_drone_core) StderrLine: {'line': b'\x1b[0m\n'}
+[9.458990] (simulink_drone_core) StdoutLine: {'line': b'-- Configuring incomplete, errors occurred!\n'}
+[9.467932] (simulink_drone_core) CommandEnded: {'returncode': 1}
+[9.472993] (simulink_drone_core) JobEnded: {'identifier': 'simulink_drone_core', 'rc': 1}
+[9.479948] (-) EventReactorShutdown: {}
