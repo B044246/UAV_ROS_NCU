@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+import rclpy
+from rclpy.node import Node
+from nav_msgs.msg import Odometry
+from std_msgs.msg import Float64MultiArray
+from geometry_msgs.msg import Twist
+import math
+import time
+import os
+import sys
+
+class TelemetryDashboard(Node):
+    def __init__(self):
+        super().__init__('telemetry_dashboard')
+
+        # 訂閱真實里程計 (高度、速度、四元數姿態)
+        self.odom_sub = self.create_subscription(
+            Odometry, '/odom', self.odom_callback, 10)
+
+        # 訂閱底層控制器輸出的 4 顆馬達推力
+        self.motor_sub = self.create_subscription(
+            Float64MultiArray, '/velocity_controller/commands', self.motor_callback, 10)
+
+        # 訂閱目標姿態與推力指令
+        self.cmd_sub = self.create_subscription(
+            Twist, '/cmd_attitude', self.cmd_callback, 10)
+
+        # 狀態變數
+        self.x = 0.0
+        self.y = 0.0
+        self.z = 0.0
+        self.vx = 0.0
+        self.vy = 0.0
+        self.vz = 0.0
+        self.roll = 0.0
+        self.pitch = 0.0
+        self.yaw = 0.0
+        self.roll_rate = 0.0
+        self.pitch_rate = 0.0
+        self.yaw_rate = 0.0
+
+        # 目標值
+        self.target_z = 2.0
+        self.target_roll = 0.0
+        self.target_pitch = 0.0
+        self.target_yaw_rate = 0.0
+        self.cmd_thrust = 0.0
+
+        # 馬達推力 (N)
+        self.motor_thrusts = [0.0, 0.0, 0.0, 0.0]
+        
+        # 統計
+        self.last_odom_time = 0.0
+        self.odom_count = 0
+        self.odom_freq = 0.0
+        self.has_odom = False
+        self.has_motors = False
+
+        # 更新頻率計時器 (10Hz 刷新終端儀表板)
+        self.timer = self.create_timer(0.1, self.render_dashboard)
+        self.freq_timer = self.create_timer(1.0, self.update_freq)
+
+    def odom_callback(self, msg: Odometry):
+        self.has_odom = True
+        self.odom_count += 1
+        pos = msg.pose.pose.position
+        self.x, self.y, self.z = pos.x, pos.y, pos.z
+
+        vel = msg.twist.twist.linear
+        self.vx, self.vy, self.vz = vel.x, vel.y, vel.z
+
+        ang = msg.twist.twist.angular
+        self.roll_rate = math.degrees(ang.x)
+        self.pitch_rate = math.degrees(ang.y)
+        self.yaw_rate = math.degrees(ang.z)
+
+        # 四元數轉尤拉角 (度)
+        q = msg.pose.pose.orientation
+        sinr_cosp = 2.0 * (q.w * q.x + q.y * q.z)
+        cosr_cosp = 1.0 - 2.0 * (q.x * q.x + q.y * q.y)
+        self.roll = math.degrees(math.atan2(sinr_cosp, cosr_cosp))
+
+        sinp = 2.0 * (q.w * q.y - q.z * q.x)
+        if abs(sinp) >= 1:
+            self.pitch = math.degrees(math.copysign(math.pi / 2.0, sinp))
+        else:
+            self.pitch = math.degrees(math.asin(sinp))
+
+        siny_cosp = 2.0 * (q.w * q.z + q.x * q.y)
+        cosy_cosp = 1.0 - 2.0 * (q.y * q.y + q.z * q.z)
+        self.yaw = math.degrees(math.atan2(siny_cosp, cosy_cosp))
+
+    def motor_callback(self, msg: Float64MultiArray):
+        if len(msg.data) >= 4:
+            self.has_motors = True
+            self.motor_thrusts = list(msg.data[:4])
+
+    def cmd_callback(self, msg: Twist):
+        self.cmd_thrust = msg.linear.z
+        self.target_roll = math.degrees(msg.angular.x)
+        self.target_pitch = math.degrees(msg.angular.y)
+        self.target_yaw_rate = math.degrees(msg.angular.z)
+
+    def update_freq(self):
+        self.odom_freq = self.odom_count
+        self.odom_count = 0
+
+    def calc_rpm(self, thrust_n):
+        """空氣動力學估算轉速: T = kt * (RPM)^2, kt ≈ 1.2e-7 N/(RPM)^2"""
+        if thrust_n <= 0.001:
+            return 0
+        kt = 1.2e-7
+        rpm = math.sqrt(max(0.0, thrust_n) / kt)
+        return int(round(rpm))
+
+    def progress_bar(self, val, max_val=6.0, length=18):
+        """繪製平滑文字長條圖"""
+        ratio = max(0.0, min(1.0, val / max_val))
+        filled = int(round(length * ratio))
+        bar = "█" * filled + "░" * (length - filled)
+        percent = ratio * 100.0
+        return f"[{bar}] {percent:5.1f}%"
+
+    def render_dashboard(self):
+        # ANSI 控制碼：清除畫面並將游標移至左上角
+        output = []
+        output.append("\033[2J\033[H")
+        
+        # 標題欄
+        output.append("\033[1;36m========================================================================\033[0m")
+        output.append("\033[1;37;44m        🛸 NCU UAV TELEMETRY & FLIGHT DASHBOARD - ROS 2 JAZZY         \033[0m")
+        output.append("\033[1;36m========================================================================\033[0m")
+
+        # 飛行模式與通訊狀態
+        status_color = "\033[1;32m" if self.has_odom else "\033[1;31m"
+        flight_state = "UNKNOWN"
+        if not self.has_odom:
+            flight_state = "DISCONNECTED"
+        elif self.z < 0.15:
+            flight_state = "ON GROUND / STANDBY"
+        elif abs(self.z - self.target_z) < 0.15 and abs(self.vz) < 0.1:
+            flight_state = "STEADY HOVER (定高懸停中)"
+        elif self.vz > 0.1:
+            flight_state = "CLIMBING (升空中)"
+        else:
+            flight_state = "MANEUVERING"
+
+        output.append(f" 📡 系統狀態: {status_color}{flight_state}\033[0m  |  Odom 頻率: \033[1;33m{self.odom_freq:3d} Hz\033[0m  |  總重: 1.20 kg (11.77 N)")
+        output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
+
+        # 1. 空間位置與高度狀態
+        output.append("\033[1;33m[1. 空間位置與垂直定高 (Position & Altitude)]\033[0m")
+        alt_bar = self.progress_bar(self.z, max_val=3.0, length=20)
+        output.append(f"  高度 (Z)   : \033[1;32m{self.z:6.3f} m\033[0m / 目標 {self.target_z:4.1f} m  {alt_bar}")
+        output.append(f"  垂直爬升率 : \033[1;37m{self.vz:+6.3f} m/s\033[0m   |  高度誤差 : \033[1;35m{self.target_z - self.z:+6.3f} m\033[0m")
+        horiz_speed = math.sqrt(self.vx**2 + self.vy**2)
+        output.append(f"  平面位置   : X={self.x:+6.3f} m, Y={self.y:+6.3f} m  |  地速: {horiz_speed:5.2f} m/s")
+        output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
+
+        # 2. 姿態與角速度 (Attitude & Angular Rates)
+        output.append("\033[1;33m[2. 機體姿態儀 (Attitude Indicator - RPY)]\033[0m")
+        output.append(f"  滾轉 (Roll)  : \033[1;36m{self.roll:+6.2f}°\033[0m (目標: {self.target_roll:+4.1f}°)  |  角速度: {self.roll_rate:+6.1f}°/s")
+        output.append(f"  俯仰 (Pitch) : \033[1;36m{self.pitch:+6.2f}°\033[0m (目標: {self.target_pitch:+4.1f}°)  |  角速度: {self.pitch_rate:+6.1f}°/s")
+        output.append(f"  航向 (Yaw)   : \033[1;36m{self.yaw:+6.2f}°\033[0m (偏航率: {self.yaw_rate:+5.1f}°/s)")
+        output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
+
+        # 3. 馬達推力、轉速與油門百分比 (Motor Telemetry)
+        output.append("\033[1;33m[3. 各軸馬達輸出與動力遙測 (Motor Dynamics)]\033[0m")
+        motor_names = [
+            ("M0 [前左 FL]", self.motor_thrusts[0]),
+            ("M1 [後左 RL]", self.motor_thrusts[1]),
+            ("M2 [後右 RR]", self.motor_thrusts[2]),
+            ("M3 [前右 FR]", self.motor_thrusts[3]),
+        ]
+
+        total_thrust = sum(self.motor_thrusts)
+        for name, t in motor_names:
+            rpm = self.calc_rpm(t)
+            bar = self.progress_bar(t, max_val=5.0, length=18)
+            output.append(f"  {name} : \033[1;32m{t:5.2f} N\033[0m | \033[1;37m{rpm:5d} RPM\033[0m {bar}")
+
+        twr = total_thrust / 11.77 if self.has_odom else 0.0
+        output.append(f"  總推力合計 : \033[1;32m{total_thrust:6.2f} N\033[0m (推重比 TWR: \033[1;33m{twr:4.2f}\033[0m / 懸停需 11.77 N)")
+        output.append("\033[1;36m========================================================================\033[0m")
+        output.append("\033[0;37m 按 Ctrl + C 即可退出儀表板監控\033[0m\n")
+
+        sys.stdout.write("\n".join(output))
+        sys.stdout.flush()
+
+def main(args=None):
+    rclpy.init(args=args)
+    dashboard = TelemetryDashboard()
+    try:
+        rclpy.spin(dashboard)
+    except KeyboardInterrupt:
+        # 退出時清空螢幕重置樣式
+        sys.stdout.write("\033[0m\n儀表板監控已停止。\n")
+        sys.stdout.flush()
+    finally:
+        dashboard.destroy_node()
+        rclpy.shutdown()
+
+if __name__ == '__main__':
+    main()

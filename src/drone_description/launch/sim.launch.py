@@ -87,6 +87,14 @@ def launch_setup(context, *args, **kwargs):
         condition=IfCondition(LaunchConfiguration('launch_mission'))
     )
 
+    # 即時飛行狀態與馬達動態儀表板 (可選)
+    dashboard_node = Node(
+        package='drone_mission_planner',
+        executable='telemetry_dashboard',
+        output='screen',
+        condition=IfCondition(LaunchConfiguration('launch_dashboard'))
+    )
+
     return [
         robot_state_publisher_node,
         gazebo,
@@ -94,7 +102,8 @@ def launch_setup(context, *args, **kwargs):
         bridge,
         controller_node,
         motor_bridge_node,
-        mission_planner_node
+        mission_planner_node,
+        dashboard_node
     ]
 
 
@@ -119,6 +128,11 @@ def generate_launch_description():
             'launch_mission',
             default_value='false',
             description='Whether to launch the Python mission planner node automatically'
+        ),
+        DeclareLaunchArgument(
+            'launch_dashboard',
+            default_value='false',
+            description='Whether to launch the live telemetry HUD dashboard'
         ),
         OpaqueFunction(function=launch_setup)
     ])

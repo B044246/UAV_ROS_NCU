@@ -93,6 +93,18 @@ bash run_flight_test.sh
 ```
 測試將自動拉起完整模擬堆疊，監聽 10 秒即時飛行狀態，輸出起飛高度增益並自動完成驗證退出。
 
+### 5. 即時飛行遙測儀表板 (Live HUD Telemetry Dashboard)
+在模擬進行時，可隨時在終端機中開啟即時 HUD 監控面板，即時查看各馬達推力、轉速 (RPM)、定高進度條與姿態儀：
+```bash
+bash show_telemetry.sh
+# 或是直接透過 ROS 2 啟動:
+ros2 run drone_mission_planner telemetry_dashboard
+```
+亦可在啟動模擬時直接附加儀表板參數：
+```bash
+ros2 launch drone_description sim.launch.py launch_mission:=true launch_dashboard:=true
+```
+
 ---
 
 ## 授權條款 (License)
