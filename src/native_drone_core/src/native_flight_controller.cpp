@@ -79,10 +79,12 @@ private:
         double cosy_cosp = 1.0 - 2.0 * (q.y * q.y + q.z * q.z);
         current_yaw_ = std::atan2(siny_cosp, cosy_cosp);
 
-        // 讀取角速度進行微分反饋阻尼
-        current_roll_rate_ = msg->twist.twist.angular.x;
-        current_pitch_rate_ = msg->twist.twist.angular.y;
-        current_yaw_rate_ = msg->twist.twist.angular.z;
+        // 讀取角速度並套用一階低通濾波 (First-Order Low-Pass Filter)
+        // 這是實機飛行中必備的設計，用以消除 IMU 高頻震動雜訊 (D-term 容易放大雜訊)
+        double alpha = 0.7; // 濾波權重 (0.0 ~ 1.0)，越接近 0 越平滑但延遲越大
+        current_roll_rate_ = alpha * msg->twist.twist.angular.x + (1.0 - alpha) * current_roll_rate_;
+        current_pitch_rate_ = alpha * msg->twist.twist.angular.y + (1.0 - alpha) * current_pitch_rate_;
+        current_yaw_rate_ = alpha * msg->twist.twist.angular.z + (1.0 - alpha) * current_yaw_rate_;
     }
 
     void control_loop() {

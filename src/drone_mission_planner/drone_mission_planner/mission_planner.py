@@ -26,7 +26,11 @@ class MissionPlanner(Node):
     def odom_callback(self, msg):
         self.has_odom = True
         self.current_z = msg.pose.pose.position.z
-        self.current_vz = msg.twist.twist.linear.z
+        
+        # 垂直速度加上一階低通濾波 (Low-Pass Filter)，未來銜接真實感測器時可降低高頻雜訊
+        alpha = 0.7
+        raw_vz = msg.twist.twist.linear.z
+        self.current_vz = alpha * raw_vz + (1.0 - alpha) * self.current_vz
 
     def timer_callback(self):
         msg = Twist()
