@@ -60,12 +60,32 @@ graph TD
 ## 快速開始 (Quick Start)
 
 ### 1. 環境需求 (Prerequisites)
-- **Ubuntu 24.04** 或 **VS Code Dev Container**
-- **ROS 2 Jazzy**
-- **Gazebo Sim 8 (Harmonic)**
-- `ros-jazzy-ros-gz` 與 `ros-jazzy-xacro`
+- **VS Code Dev Container (推薦)**：適用於 Windows 10/11 (WSL2 + Docker Desktop) 或 Linux。提供開箱即用的 ROS 2 Jazzy 與 Gazebo 環境，配置一致、免去環境污染，極適合多人協作開發。
+- **原生 Linux 環境**：Ubuntu 24.04、ROS 2 Jazzy、Gazebo Sim 8 (Harmonic)、`ros-jazzy-ros-gz` 與 `ros-jazzy-xacro`。
 
-### 2. 編譯工作區 (Build)
+### 2. 雙顯卡筆電硬體加速設定 (NVIDIA GPU Acceleration)
+若使用含有獨立顯卡（如 NVIDIA RTX 4050/3060 等）的 Windows 筆電，Windows 預設常將 WSLg / X11 模擬畫面派給省電內顯或 CPU 軟體渲染，導致 Gazebo 畫面幀率偏低。請依照下列步驟切換為獨顯渲染：
+
+1. **設定 Windows 圖形偏好**：
+   - 按 `Win + I` 開啟 Windows **「設定」** $\rightarrow$ **「系統」** $\rightarrow$ **「顯示器」** $\rightarrow$ **「圖形」**（或直接搜尋「圖形設定」）。
+   - 在「新增應用程式」點擊 **「瀏覽」**，手動加入 WSL 相關核心程序：
+     - `C:\Windows\System32\wsl.exe`
+     - `C:\Program Files\WSL\wslhost.exe`（若存在）
+   - 點選新增的項目 $\rightarrow$ 點擊 **「選項」** $\rightarrow$ 勾選 **「高效能 (High Performance)」**（指定您的 NVIDIA 獨顯）並點擊儲存。
+2. **重啟 WSL 生效**：
+   - 在 Windows PowerShell 執行：
+     ```powershell
+     wsl --shutdown
+     ```
+   - 重新以 VS Code 打開專案容器（Reopen in Container）。
+3. **驗證 GPU 渲染狀態**：
+   - 在容器或 Linux 終端中執行：
+     ```bash
+     glxinfo -B
+     ```
+   - 若 `OpenGL renderer string` 顯示 `D3D12 (NVIDIA GeForce ...)`，即代表 Gazebo 3D 物理視窗已成功由 NVIDIA 獨立顯卡進行硬體加速渲染。
+
+### 3. 編譯工作區 (Build)
 ```bash
 cd /workspace
 source /opt/ros/jazzy/setup.bash
@@ -73,7 +93,7 @@ colcon build
 source install/setup.bash
 ```
 
-### 3. 執行飛行模擬 (Run Simulation)
+### 4. 執行飛行模擬 (Run Simulation)
 
 #### 無人機自主起飛與定高懸停 (GUI 模式)
 ```bash
@@ -86,14 +106,14 @@ ros2 launch drone_description sim.launch.py launch_mission:=true
 ros2 launch drone_description sim.launch.py headless:=true launch_mission:=true
 ```
 
-### 4. 執行自動化飛行驗證腳本 (Automated Flight Test)
+### 5. 執行自動化飛行驗證腳本 (Automated Flight Test)
 工作區已內建自動化飛行測試與高度監測工具：
 ```bash
 bash run_flight_test.sh
 ```
 測試將自動拉起完整模擬堆疊，監聽 10 秒即時飛行狀態，輸出起飛高度增益並自動完成驗證退出。
 
-### 5. 即時飛行遙測儀表板 (Live HUD Telemetry Dashboard)
+### 6. 即時飛行遙測儀表板 (Live HUD Telemetry Dashboard)
 在模擬進行時，可隨時在終端機中開啟即時 HUD 監控面板，即時查看各馬達推力、轉速 (RPM)、定高進度條與姿態儀：
 ```bash
 bash show_telemetry.sh
