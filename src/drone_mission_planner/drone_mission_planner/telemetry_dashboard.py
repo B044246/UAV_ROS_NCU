@@ -25,6 +25,10 @@ class TelemetryDashboard(Node):
         self.cmd_sub = self.create_subscription(
             Twist, '/cmd_attitude', self.cmd_callback, 10)
 
+        # 訂閱鍵盤遙控指令同步目標高度
+        self.teleop_sub = self.create_subscription(
+            Twist, '/teleop_cmd', self.teleop_callback, 10)
+
         # 狀態變數
         self.x = 0.0
         self.y = 0.0
@@ -101,6 +105,10 @@ class TelemetryDashboard(Node):
         self.target_pitch = math.degrees(msg.angular.y)
         self.target_yaw_rate = math.degrees(msg.angular.z)
 
+    def teleop_callback(self, msg: Twist):
+        if msg.linear.z > 0.1:
+            self.target_z = float(msg.linear.z)
+
     def update_freq(self):
         self.odom_freq = self.odom_count
         self.odom_count = 0
@@ -145,7 +153,7 @@ class TelemetryDashboard(Node):
         else:
             flight_state = "MANEUVERING"
 
-        output.append(f" 📡 系統狀態: {status_color}{flight_state}\033[0m  |  Odom 頻率: \033[1;33m{self.odom_freq:3d} Hz\033[0m  |  總重: 1.20 kg (11.77 N)")
+        output.append(f" 📡 系統狀態: {status_color}{flight_state}\033[0m  |  Odom 頻率: \033[1;33m{int(self.odom_freq):3d} Hz\033[0m  |  總重: 1.20 kg (11.77 N)")
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
 
         # 1. 空間位置與高度狀態

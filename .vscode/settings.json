@@ -1,3 +1,11 @@
 {
-    "cmake.sourceDirectory": "D:/大學課程/無人機專題/無人機程式/src/px4_msgs"
+    "cmake.sourceDirectory": "D:/大學課程/無人機專題/無人機程式/src/px4_msgs",
+    "python.autoComplete.extraPaths": [
+        "/workspace/install/drone_mission_planner/lib/python3.12/site-packages",
+        "/opt/ros/jazzy/lib/python3.12/site-packages"
+    ],
+    "python.analysis.extraPaths": [
+        "/workspace/install/drone_mission_planner/lib/python3.12/site-packages",
+        "/opt/ros/jazzy/lib/python3.12/site-packages"
+    ]
 }

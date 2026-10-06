@@ -120,10 +120,21 @@ bash show_telemetry.sh
 # 或是直接透過 ROS 2 啟動:
 ros2 run drone_mission_planner telemetry_dashboard
 ```
-亦可在啟動模擬時直接附加儀表板參數：
+
+### 7. 互動式鍵盤遙控 + 即時 HUD 儀表板 (Interactive Teleop & HUD)
+開啟終端機執行遙控節點，即可在同一個視窗同時監控即時馬達推力、姿態、頻率與高度，並透過鍵盤即時手動操控無人機：
 ```bash
-ros2 launch drone_description sim.launch.py launch_mission:=true launch_dashboard:=true
+bash teleop.sh
+# 或直接透過 ROS 2 啟動:
+ros2 run drone_mission_planner teleop_keyboard
 ```
+**操控指南**：
+- `W` / `S` 或 `↑` / `↓`：前進 / 後退 (Pitch 俯仰角 ±8.6°)
+- `A` / `D` 或 `←` / `→`：左移 / 右移 (Roll 滾轉角 ±8.6°)
+- `PgUp` / `PgDn` 或 `R` / `F`：調高 / 調低目標高度 (每次 ±0.2m)
+- `Home` / `End` 或 `Q` / `E`：左偏航 (逆時針) / 右偏航 (順時針)
+- `Space` (空白鍵) 或 `X`：煞車回正水平懸停
+- `Ctrl + C`：退出程式
 
 ---
 

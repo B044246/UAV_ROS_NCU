@@ -26,7 +26,8 @@ setup(
         'console_scripts': [
             'mission_planner = drone_mission_planner.mission_planner:main',
             'motor_bridge = drone_mission_planner.motor_bridge:main',
-            'telemetry_dashboard = drone_mission_planner.telemetry_dashboard:main'
+            'telemetry_dashboard = drone_mission_planner.telemetry_dashboard:main',
+            'teleop_keyboard = drone_mission_planner.teleop_keyboard:main'
         ],
     },
 )

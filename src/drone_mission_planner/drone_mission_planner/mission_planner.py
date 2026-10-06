@@ -13,15 +13,37 @@ class MissionPlanner(Node):
         # 訂閱真實里程計獲取無人機高度與垂直速度
         self.odom_sub = self.create_subscription(
             Odometry, '/odom', self.odom_callback, 10)
+
+        # 訂閱來自鍵盤控制的指令
+        self.teleop_sub = self.create_subscription(
+            Twist, '/teleop_cmd', self.teleop_callback, 10)
         
         self.current_z = 0.0
         self.current_vz = 0.0
         self.target_z = 2.0  # 目標起飛並懸停於 2.0 公尺
         self.has_odom = False
+
+        self.target_roll = 0.0
+        self.target_pitch = 0.0
+        self.target_yaw_rate = 0.0
         
         # 建立一個計時器，每 0.05 秒 (20Hz) 呼叫一次 timer_callback
         self.timer = self.create_timer(0.05, self.timer_callback)
-        self.get_logger().info("Python 導航大腦已啟動，目標高度: 2.0 公尺！")
+        self.get_logger().info("Python 導航大腦已啟動，目標高度: 2.0 公尺！支援鍵盤操控")
+
+    def teleop_callback(self, msg):
+        # 根據 teleop 改變目標姿態與高度
+        # msg.linear.x 控制俯仰 (前後)
+        self.target_pitch = float(msg.linear.x)
+        # msg.linear.y 控制滾轉 (左右)
+        self.target_roll = float(msg.linear.y)
+        # msg.linear.z 設定目標高度 (若 > 0.1 則更新目標高度)
+        if msg.linear.z > 0.1:
+            self.target_z = float(msg.linear.z)
+        # 限制合理高度範圍 (0.3m ~ 10.0m)
+        self.target_z = max(0.3, min(10.0, self.target_z))
+        # msg.angular.z 控制偏航角速度
+        self.target_yaw_rate = float(msg.angular.z)
 
     def odom_callback(self, msg):
         self.has_odom = True
@@ -45,12 +67,12 @@ class MissionPlanner(Node):
             z_err = self.target_z - self.current_z
             thrust = hover_thrust + (5.0 * z_err) - (3.5 * self.current_vz)
             # 限制推力範圍 (8.0N ~ 16.0N)，平穩升空不超調
-            msg.linear.z = max(8.0, min(16.0, thrust))
+            msg.linear.z = float(max(8.0, min(16.0, thrust)))
         
-        # 設定目標姿態角 (保持水平懸停)
-        msg.angular.x = 0.0  # 滾轉 Roll (0.0 rad)
-        msg.angular.y = 0.0  # 俯仰 Pitch (0.0 rad)
-        msg.angular.z = 0.0  # 偏航 Yaw Rate (0.0 rad/s)
+        # 設定目標姿態角 (保持水平懸停，或依據鍵盤輸入)
+        msg.angular.x = float(self.target_roll)  # 滾轉 Roll
+        msg.angular.y = float(self.target_pitch) # 俯仰 Pitch
+        msg.angular.z = float(self.target_yaw_rate) # 偏航 Yaw Rate
         
         # 發送訊號
         self.cmd_pub.publish(msg)
