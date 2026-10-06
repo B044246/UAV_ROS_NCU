@@ -51,7 +51,7 @@ private:
     const double kd_roll_ = 1.0;
     const double kp_pitch_ = 4.0;
     const double kd_pitch_ = 1.0;
-    const double kp_yaw_rate_ = 1.0;
+    const double kp_yaw_rate_ = 2.0;
 
     rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_sub_;
     rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;

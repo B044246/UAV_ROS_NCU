@@ -23,7 +23,8 @@
     </link>
 
     <!-- 定義 4 個螺旋槳的巨集 (Macro) -->
-    <xacro:macro name="propeller" params="name x y">
+    <!-- axis_xyz 微傾約 2.8 度，使 X 配置四軸螺旋槳產生對稱的空氣動力反扭矩 (Yaw Torque) -->
+    <xacro:macro name="propeller" params="name x y axis_xyz:='0 0 1'">
         <link name="${name}_link">
             <visual>
                 <geometry><cylinder radius="0.1" length="0.02"/></geometry>
@@ -38,20 +39,20 @@
             <parent link="base_link"/>
             <child link="${name}_link"/>
             <origin xyz="${x} ${y} 0.06" rpy="0 0 0"/>
-            <axis xyz="0 0 1"/>
+            <axis xyz="${axis_xyz}"/>
             <limit lower="-10000" upper="10000" effort="100" velocity="1000"/>
         </joint>
     </xacro:macro>
 
-    <!-- 生成 4 個螺旋槳 (X 配置) -->
-    <!-- rotor_0: 前左 (Front-Left) -->
-    <xacro:propeller name="rotor_0" x="${arm_length}" y="${arm_length}" />
-    <!-- rotor_1: 後左 (Rear-Left) -->
-    <xacro:propeller name="rotor_1" x="-${arm_length}" y="${arm_length}" />
-    <!-- rotor_2: 後右 (Rear-Right) -->
-    <xacro:propeller name="rotor_2" x="-${arm_length}" y="-${arm_length}" />
-    <!-- rotor_3: 前右 (Front-Right) -->
-    <xacro:propeller name="rotor_3" x="${arm_length}" y="-${arm_length}" />
+    <!-- 生成 4 個螺旋槳 (X 配置，微偏軸切向反扭矩平衡) -->
+    <!-- rotor_0: 前左 (+x, +y) CCW 扭矩 -->
+    <xacro:propeller name="rotor_0" x="${arm_length}" y="${arm_length}" axis_xyz="-0.05 0.05 0.9975" />
+    <!-- rotor_1: 後左 (-x, +y) CW 扭矩 -->
+    <xacro:propeller name="rotor_1" x="-${arm_length}" y="${arm_length}" axis_xyz="0.05 0.05 0.9975" />
+    <!-- rotor_2: 後右 (-x, -y) CCW 扭矩 -->
+    <xacro:propeller name="rotor_2" x="-${arm_length}" y="-${arm_length}" axis_xyz="0.05 -0.05 0.9975" />
+    <!-- rotor_3: 前右 (+x, -y) CW 扭矩 -->
+    <xacro:propeller name="rotor_3" x="${arm_length}" y="-${arm_length}" axis_xyz="-0.05 -0.05 0.9975" />
 
     <!-- Gazebo 物理推進器外掛 (將訊號轉化為真實升力) -->
     <xacro:macro name="gazebo_thruster" params="name">

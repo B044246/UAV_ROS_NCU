@@ -5,7 +5,6 @@ from nav_msgs.msg import Odometry
 from std_msgs.msg import Float64MultiArray
 from geometry_msgs.msg import Twist
 import math
-import time
 import sys
 import os
 import tty
@@ -45,28 +44,26 @@ class DroneTeleopHUD(Node):
         self.pitch_rate = 0.0
         self.yaw_rate = 0.0
 
-        # 控制目標狀態
-        self.target_z = 2.0
-        self.target_roll = 0.0
-        self.target_pitch = 0.0
-        self.target_yaw_rate = 0.0
-        self.last_action_desc = "待機 / 懸停 (HOVER)"
-        self.last_move_key_time = 0.0
+        # 控制目標狀態 (按一下調整一步，長久保持直到煞車或微調)
+        self.target_z = 2.0         # 預設起飛定高 2.0 公尺
+        self.target_pitch_deg = 0.0 # 俯仰角 (前後，度)
+        self.target_roll_deg = 0.0  # 滾轉角 (左右，度)
+        self.target_yaw_rate_deg = 0.0 # 偏航角速度 (度/秒)
+        self.last_key_action = "無 (懸停待命)"
 
         # 底層反饋與馬達
         self.motor_thrusts = [0.0, 0.0, 0.0, 0.0]
         self.cmd_thrust = 0.0
-        self.last_odom_time = 0.0
         self.odom_count = 0
         self.odom_freq = 0.0
         self.has_odom = False
 
-        # 終端設定 (cbreak 模式)
+        # 終端設定：進入真實 RAW 模式，徹底免按 Enter，即按即生效！
         self.fd = sys.stdin.fileno()
         self.old_settings = termios.tcgetattr(self.fd)
-        tty.setcbreak(self.fd)
+        tty.setraw(self.fd)
 
-        # 定時器：10Hz 處理鍵盤輸入與渲染儀表板
+        # 定時器：10Hz 執行鍵盤讀取與更新渲染儀表板
         self.timer = self.create_timer(0.1, self.loop_callback)
         # 1Hz 統計 Odom 頻率
         self.freq_timer = self.create_timer(1.0, self.update_freq)
@@ -128,113 +125,99 @@ class DroneTeleopHUD(Node):
         percent = ratio * 100.0
         return f"[{bar}] {percent:5.1f}%"
 
-    def read_keyboard(self):
-        """非阻塞讀取按鍵輸入並支援 ANSI 轉義序列"""
-        rlist, _, _ = select.select([self.fd], [], [], 0.02)
-        if not rlist:
-            return None
-        
-        raw = os.read(self.fd, 32)
-        if not raw:
-            return None
-
-        # 判斷特殊鍵或常規按鍵
-        # Page Up
-        if raw in [b'\x1b[5~']:
-            return 'PGUP'
-        # Page Down
-        if raw in [b'\x1b[6~']:
-            return 'PGDN'
-        # Home
-        if raw in [b'\x1b[H', b'\x1b[1~', b'\x1bOH', b'\x1b[7~']:
-            return 'HOME'
-        # End
-        if raw in [b'\x1b[F', b'\x1b[4~', b'\x1bOF', b'\x1b[8~']:
-            return 'END'
-        # 方向鍵
-        if raw == b'\x1b[A': # Up
-            return 'UP'
-        if raw == b'\x1b[B': # Down
-            return 'DOWN'
-        if raw == b'\x1b[D': # Left
-            return 'LEFT'
-        if raw == b'\x1b[C': # Right
-            return 'RIGHT'
-
-        # 單字符按鍵
-        try:
-            char = raw.decode('utf-8', errors='ignore')
-            return char
-        except Exception:
-            return None
+    def read_keys(self):
+        """無阻塞讀取所有輸入緩衝區，支援單字元與 ANSI 序列"""
+        keys = []
+        while True:
+            rlist, _, _ = select.select([self.fd], [], [], 0.0)
+            if not rlist:
+                break
+            raw = os.read(self.fd, 32)
+            if not raw:
+                break
+            
+            # 處理 ANSI 方向鍵與特殊鍵
+            if b'\x1b[A' in raw:
+                keys.append('UP')
+            elif b'\x1b[B' in raw:
+                keys.append('DOWN')
+            elif b'\x1b[D' in raw:
+                keys.append('LEFT')
+            elif b'\x1b[C' in raw:
+                keys.append('RIGHT')
+            else:
+                # 逐字元解析一般鍵
+                for b in raw:
+                    if b == 3: # Ctrl + C
+                        raise KeyboardInterrupt
+                    elif b in [ord('w'), ord('W')]:
+                        keys.append('W')
+                    elif b in [ord('s'), ord('S')]:
+                        keys.append('S')
+                    elif b in [ord('a'), ord('A')]:
+                        keys.append('A')
+                    elif b in [ord('d'), ord('D')]:
+                        keys.append('D')
+                    elif b in [ord('r'), ord('R')]:
+                        keys.append('R')
+                    elif b in [ord('f'), ord('F')]:
+                        keys.append('F')
+                    elif b in [ord('q'), ord('Q')]:
+                        keys.append('Q')
+                    elif b in [ord('e'), ord('E')]:
+                        keys.append('E')
+                    elif b in [ord(' '), ord('x'), ord('X')]:
+                        keys.append('SPACE')
+        return keys
 
     def handle_input(self):
-        key = self.read_keyboard()
-        now = time.time()
-
-        if key is not None:
-            # 前進 (Pitch 向前傾)
-            if key in ['w', 'W', 'UP']:
-                self.target_pitch = 0.15 # ~8.6度
-                self.last_action_desc = "前進 (Forward [W])"
-                self.last_move_key_time = now
-            # 後退 (Pitch 向後仰)
-            elif key in ['s', 'S', 'DOWN']:
-                self.target_pitch = -0.15
-                self.last_action_desc = "後退 (Backward [S])"
-                self.last_move_key_time = now
-            # 左移 (Roll 向左傾)
-            elif key in ['a', 'A', 'LEFT']:
-                self.target_roll = -0.15
-                self.last_action_desc = "左移 (Left [A])"
-                self.last_move_key_time = now
-            # 右移 (Roll 向右傾)
-            elif key in ['d', 'D', 'RIGHT']:
-                self.target_roll = 0.15
-                self.last_action_desc = "右移 (Right [D])"
-                self.last_move_key_time = now
-            # 高度增加
-            elif key in ['PGUP', 'r', 'R']:
+        keys = self.read_keys()
+        for key in keys:
+            # 1. 平移前後 (Pitch) - 按一下調 +2.5° / -2.5°
+            if key in ['W', 'UP']:
+                self.target_pitch_deg = min(12.0, self.target_pitch_deg + 2.5)
+                self.last_key_action = f"前進微調 -> Pitch {self.target_pitch_deg:+.1f}° [W/↑]"
+            elif key in ['S', 'DOWN']:
+                self.target_pitch_deg = max(-12.0, self.target_pitch_deg - 2.5)
+                self.last_key_action = f"後退微調 -> Pitch {self.target_pitch_deg:+.1f}° [S/↓]"
+            
+            # 2. 平移左右 (Roll) - 按一下調 -2.5° / +2.5°
+            elif key in ['A', 'LEFT']:
+                self.target_roll_deg = max(-12.0, self.target_roll_deg - 2.5)
+                self.last_key_action = f"左移微調 -> Roll {self.target_roll_deg:+.1f}° [A/←]"
+            elif key in ['D', 'RIGHT']:
+                self.target_roll_deg = min(12.0, self.target_roll_deg + 2.5)
+                self.last_key_action = f"右移微調 -> Roll {self.target_roll_deg:+.1f}° [D/→]"
+            
+            # 3. 高度升降 (R 升 / F 降) - 按一下調 +0.2m / -0.2m
+            elif key == 'R':
                 self.target_z = min(10.0, self.target_z + 0.2)
-                self.last_action_desc = f"調高高度 -> {self.target_z:.1f} m [PgUp/R]"
-            # 高度降低
-            elif key in ['PGDN', 'f', 'F']:
+                self.last_key_action = f"調高高度 -> {self.target_z:.1f} m [R]"
+            elif key == 'F':
                 self.target_z = max(0.4, self.target_z - 0.2)
-                self.last_action_desc = f"調低高度 -> {self.target_z:.1f} m [PgDn/F]"
-            # 偏航 (逆時針轉向 CCW)
-            elif key in ['HOME', 'q', 'Q']:
-                self.target_yaw_rate = 0.6 # ~34 deg/s
-                self.last_action_desc = "左偏航轉向 CCW [Home/Q]"
-                self.last_move_key_time = now
-            # 偏航 (順時針轉向 CW)
-            elif key in ['END', 'e', 'E']:
-                self.target_yaw_rate = -0.6
-                self.last_action_desc = "右偏航轉向 CW [End/E]"
-                self.last_move_key_time = now
-            # 急停 / 煞車回正
-            elif key in [' ', 'x', 'X']:
-                self.target_pitch = 0.0
-                self.target_roll = 0.0
-                self.target_yaw_rate = 0.0
-                self.last_action_desc = "煞車回正懸停 [Space/X]"
-            elif key == '\x03': # Ctrl+C
-                raise KeyboardInterrupt
-        else:
-            # 超過 0.4 秒未按移動鍵，自動回正姿態維持平穩懸停 (Auto-leveling)
-            if now - self.last_move_key_time > 0.4:
-                self.target_pitch = 0.0
-                self.target_roll = 0.0
-                self.target_yaw_rate = 0.0
-                if "Forward" in self.last_action_desc or "Backward" in self.last_action_desc or \
-                   "Left" in self.last_action_desc or "Right" in self.last_action_desc or "偏航" in self.last_action_desc:
-                    self.last_action_desc = "懸停維持中 (Auto-Hovered)"
+                self.last_key_action = f"調低高度 -> {self.target_z:.1f} m [F]"
 
-        # 發布指令至 /teleop_cmd
+            # 4. 偏航轉向 (Q 左轉 / E 右轉) - 按一下調 +15°/s / -15°/s
+            elif key == 'Q':
+                self.target_yaw_rate_deg = min(60.0, self.target_yaw_rate_deg + 15.0)
+                self.last_key_action = f"左轉偏航 -> YawRate {self.target_yaw_rate_deg:+.1f}°/s [Q]"
+            elif key == 'E':
+                self.target_yaw_rate_deg = max(-60.0, self.target_yaw_rate_deg - 15.0)
+                self.last_key_action = f"右轉偏航 -> YawRate {self.target_yaw_rate_deg:+.1f}°/s [E]"
+
+            # 5. 急停煞車 / 姿態歸零水平懸停
+            elif key == 'SPACE':
+                self.target_pitch_deg = 0.0
+                self.target_roll_deg = 0.0
+                self.target_yaw_rate_deg = 0.0
+                self.last_key_action = "煞車回正水平懸停 [Space/X]"
+
+        # 發布指令至 /teleop_cmd (轉為弧度制)
         twist = Twist()
-        twist.linear.x = float(self.target_pitch)
-        twist.linear.y = float(self.target_roll)
-        twist.linear.z = float(self.target_z) # 絕對目標高度
-        twist.angular.z = float(self.target_yaw_rate)
+        twist.linear.x = float(math.radians(self.target_pitch_deg))
+        twist.linear.y = float(math.radians(self.target_roll_deg))
+        twist.linear.z = float(self.target_z) # 目標高度
+        twist.angular.z = float(math.radians(self.target_yaw_rate_deg))
         self.cmd_pub.publish(twist)
 
     def loop_callback(self):
@@ -257,15 +240,15 @@ class DroneTeleopHUD(Node):
         if not self.has_odom:
             flight_state = "DISCONNECTED"
         elif self.z < 0.15:
-            flight_state = "ON GROUND / STANDBY (待機中)"
-        elif abs(self.z - self.target_z) < 0.15 and abs(self.vz) < 0.1:
+            flight_state = "ON GROUND / STANDBY (地面待機)"
+        elif abs(self.z - self.target_z) < 0.15 and abs(self.vz) < 0.1 and abs(self.target_pitch_deg) < 0.1 and abs(self.target_roll_deg) < 0.1:
             flight_state = "STEADY HOVER (定高懸停中)"
         elif self.vz > 0.1:
             flight_state = "CLIMBING (爬升中)"
         elif self.vz < -0.1:
             flight_state = "DESCENDING (下降中)"
         else:
-            flight_state = "MANEUVERING (機動飛行中)"
+            flight_state = "MANEUVERING (巡航機動中)"
 
         output.append(f" 📡 系統狀態: {status_color}{flight_state}\033[0m  |  Odom 頻率: \033[1;33m{int(self.odom_freq):3d} Hz\033[0m  |  總重: 1.20 kg (11.77 N)")
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
@@ -280,17 +263,13 @@ class DroneTeleopHUD(Node):
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
 
         # 2. 姿態與角速度 (Attitude & Angular Rates)
-        target_pitch_deg = math.degrees(self.target_pitch)
-        target_roll_deg = math.degrees(self.target_roll)
-        target_yaw_rate_deg = math.degrees(self.target_yaw_rate)
-
         output.append("\033[1;33m[2. 機體姿態儀 (Attitude Indicator - RPY)]\033[0m")
-        output.append(f"  滾轉 (Roll)  : \033[1;36m{self.roll:+6.2f}°\033[0m (目標: \033[1;35m{target_roll_deg:+4.1f}°\033[0m)  |  角速度: {self.roll_rate:+6.1f}°/s")
-        output.append(f"  俯仰 (Pitch) : \033[1;36m{self.pitch:+6.2f}°\033[0m (目標: \033[1;35m{target_pitch_deg:+4.1f}°\033[0m)  |  角速度: {self.pitch_rate:+6.1f}°/s")
-        output.append(f"  航向 (Yaw)   : \033[1;36m{self.yaw:+6.2f}°\033[0m (目標偏航率: \033[1;35m{target_yaw_rate_deg:+4.1f}°/s\033[0m)")
+        output.append(f"  滾轉 (Roll)  : \033[1;36m{self.roll:+6.2f}°\033[0m (目標: \033[1;35m{self.target_roll_deg:+4.1f}°\033[0m)  |  角速度: {self.roll_rate:+6.1f}°/s")
+        output.append(f"  俯仰 (Pitch) : \033[1;36m{self.pitch:+6.2f}°\033[0m (目標: \033[1;35m{self.target_pitch_deg:+4.1f}°\033[0m)  |  角速度: {self.pitch_rate:+6.1f}°/s")
+        output.append(f"  航向 (Yaw)   : \033[1;36m{self.yaw:+6.2f}°\033[0m (目標偏航率: \033[1;35m{self.target_yaw_rate_deg:+4.1f}°/s\033[0m)")
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
 
-        # 3. 馬達推力、轉速與油門百分比 (Motor Telemetry)
+        # 3. 馬達推力、轉速與動力遙測 (Motor Dynamics)
         output.append("\033[1;33m[3. 各軸馬達輸出與動力遙測 (Motor Dynamics)]\033[0m")
         motor_names = [
             ("M0 [前左 FL]", self.motor_thrusts[0]),
@@ -309,23 +288,24 @@ class DroneTeleopHUD(Node):
         output.append(f"  總推力合計 : \033[1;32m{total_thrust:6.2f} N\033[0m (推重比 TWR: \033[1;33m{twr:4.2f}\033[0m / 懸停需 11.77 N)")
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
 
-        # 4. 即時鍵盤遙控操作指南與狀態
-        output.append("\033[1;33m[4. 🎮 即時鍵盤控制 (Live Interactive Teleop)]\033[0m")
-        output.append(f"  當前遙控動作 : \033[1;32;40m {self.last_action_desc} \033[0m")
-        output.append("  \033[1;37m[W / S]\033[0m 或 \033[1;37m[↑ / ↓]\033[0m : 前進 / 後退 (Pitch ±8.6°)")
-        output.append("  \033[1;37m[A / D]\033[0m 或 \033[1;37m[← / →]\033[0m : 左移 / 右移 (Roll ±8.6°)")
-        output.append("  \033[1;37m[PgUp / PgDn]\033[0m 或 \033[1;37m[R / F]\033[0m : 調高 / 調低目標高度 (±0.2m)")
-        output.append("  \033[1;37m[Home / End]\033[0m  或 \033[1;37m[Q / E]\033[0m : 逆時針(左)偏航 / 順時針(右)偏航")
-        output.append("  \033[1;37m[Space (空白鍵) 或 X]\033[0m : 煞車回正水平懸停  |  \033[1;31m[Ctrl + C]\033[0m : 退出")
+        # 4. 鍵盤微調目標狀態與即時操控指南
+        output.append("\033[1;33m[4. 🎮 鍵盤微調目標狀態 (按一下即調整，免按 Enter！)]\033[0m")
+        output.append(f"  最新操作動作 : \033[1;32;40m {self.last_key_action} \033[0m")
+        output.append(f"  目標俯仰 Pitch : \033[1;35m{self.target_pitch_deg:+5.1f}°\033[0m  (\033[1;37mW / ↑\033[0m 前傾 +2.5°, \033[1;37mS / ↓\033[0m 後仰 -2.5°)")
+        output.append(f"  目標滾轉 Roll  : \033[1;35m{self.target_roll_deg:+5.1f}°\033[0m  (\033[1;37mA / ←\033[0m 左傾 -2.5°, \033[1;37mD / →\033[0m 右傾 +2.5°)")
+        output.append(f"  目標高度 Alt   : \033[1;36m{self.target_z:5.1f} m\033[0m  (\033[1;37mR\033[0m 上升 +0.2m, \033[1;37mF\033[0m 下降 -0.2m)")
+        output.append(f"  目標偏航 YawRate: \033[1;35m{self.target_yaw_rate_deg:+5.1f}°/s\033[0m(\033[1;37mQ\033[0m 逆時針左轉 +15°, \033[1;37mE\033[0m 順時針右轉 -15°)")
+        output.append("  \033[1;33m[Space (空白鍵) 或 X]\033[0m : 煞車！姿態立即歸零定高懸停")
+        output.append("  \033[1;31m[Ctrl + C]\033[0m : 退出遙控")
         output.append("\033[1;36m========================================================================\033[0m")
 
-        sys.stdout.write("\n".join(output))
+        sys.stdout.write("\r" + "\n\r".join(output) + "\r\n")
         sys.stdout.flush()
 
     def cleanup(self):
         # 恢復終端機原始設定
         termios.tcsetattr(self.fd, termios.TCSADRAIN, self.old_settings)
-        sys.stdout.write("\033[0m\n遙控與儀表板已關閉。\n")
+        sys.stdout.write("\033[0m\r\n遙控與儀表板已安全關閉。\r\n")
         sys.stdout.flush()
 
 def main(args=None):
