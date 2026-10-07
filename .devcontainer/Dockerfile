@@ -7,9 +7,10 @@ RUN apt-get update && apt-get install -y \
     nano \
     && rm -rf /var/lib/apt/lists/*
 
-# 自動載入 ROS 2 環境變數
+# 自動載入 ROS 2 環境變數與預設 X11 顯示設定
 RUN echo "source /opt/ros/jazzy/setup.bash" >> /root/.bashrc \
-    && echo "if [ -f /workspace/install/setup.bash ]; then source /workspace/install/setup.bash; fi" >> /root/.bashrc
+    && echo "if [ -f /workspace/install/setup.bash ]; then source /workspace/install/setup.bash; fi" >> /root/.bashrc \
+    && echo "export DISPLAY=\${DISPLAY:-host.docker.internal:0.0}" >> /root/.bashrc
 
 # 預設啟動的終端機
 CMD ["/bin/bash"]

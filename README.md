@@ -59,82 +59,101 @@ graph TD
 
 ## 快速開始 (Quick Start)
 
-### 1. 環境需求 (Prerequisites)
-- **VS Code Dev Container (推薦)**：適用於 Windows 10/11 (WSL2 + Docker Desktop) 或 Linux。提供開箱即用的 ROS 2 Jazzy 與 Gazebo 環境，配置一致、免去環境污染，極適合多人協作開發。
-- **原生 Linux 環境**：Ubuntu 24.04、ROS 2 Jazzy、Gazebo Sim 8 (Harmonic)、`ros-jazzy-ros-gz` 與 `ros-jazzy-xacro`。
+### 1. 環境需求與軟體安裝 (Prerequisites)
+- **VS Code** 與 **Dev Containers** 擴充套件 (`ms-vscode-remote.remote-containers`)
+- **Docker Desktop** (建議啟用 WSL 2 backend)
+- **VcXsrv / XLaunch (Windows X11 視窗伺服器)**：
+  - 用於將 Docker 容器內的 Gazebo 3D 模擬畫面投影至 Windows 桌面。
+  - 下載安裝：[VcXsrv Windows X Server (SourceForge)](https://sourceforge.net/projects/vcxsrv/)
 
-### 2. 雙顯卡筆電硬體加速設定 (NVIDIA GPU Acceleration)
-若使用含有獨立顯卡（如 NVIDIA RTX 4050/3060 等）的 Windows 筆電，Windows 預設常將 WSLg / X11 模擬畫面派給省電內顯或 CPU 軟體渲染，導致 Gazebo 畫面幀率偏低。請依照下列步驟切換為獨顯渲染：
+---
 
-1. **設定 Windows 圖形偏好**：
-   - 按 `Win + I` 開啟 Windows **「設定」** $\rightarrow$ **「系統」** $\rightarrow$ **「顯示器」** $\rightarrow$ **「圖形」**（或直接搜尋「圖形設定」）。
-   - 在「新增應用程式」點擊 **「瀏覽」**，手動加入 WSL 相關核心程序：
-     - `C:\Windows\System32\wsl.exe`
-     - `C:\Program Files\WSL\wslhost.exe`（若存在）
-   - 點選新增的項目 $\rightarrow$ 點擊 **「選項」** $\rightarrow$ 勾選 **「高效能 (High Performance)」**（指定您的 NVIDIA 獨顯）並點擊儲存。
-2. **重啟 WSL 生效**：
-   - 在 Windows PowerShell 執行：
-     ```powershell
-     wsl --shutdown
-     ```
-   - 重新以 VS Code 打開專案容器（Reopen in Container）。
-3. **驗證 GPU 渲染狀態**：
-   - 在容器或 Linux 終端中執行：
-     ```bash
-     glxinfo -B
-     ```
-   - 若 `OpenGL renderer string` 顯示 `D3D12 (NVIDIA GeForce ...)`，即代表 Gazebo 3D 物理視窗已成功由 NVIDIA 獨立顯卡進行硬體加速渲染。
+### 2. Windows XLaunch 關鍵設定步驟 (解決沒畫面的關鍵！)
+每次啟動專案前，請務必先在 Windows 中開啟 **XLaunch** 並依照下列步驟配置：
 
-### 3. 編譯工作區 (Build)
+1. **Display settings**：
+   - 建議選擇 **`One window without titlebar`**（全視窗無標題列，最穩定且不閃爍）或 `Multiple windows`。
+   - **Display number**：請填寫 **`0`**。
+2. **Client startup**：
+   - 選擇 **`Start no client`** $\rightarrow$ 下一步。
+3. **Extra settings (最重要步驟，否則會黑屏或連線拒絕！)**：
+   - 勾選 **`Clipboard`**
+   - 勾選 **`Primary Selection`**
+   - 勾選 **`Native opengl`**（若畫面黑屏或殘影可嘗試取消勾選）
+   - ⭐ **務必勾選 `Disable access control`**（取消存取控制，允許 Docker 容器連線）。
+4. **完成並允許防火牆**：
+   - 點擊「完成」。若 Windows Defender 防火牆跳出通知，**務必勾選「私人網路」與「公用網路」允許通過**。
+   *(可點擊「Save configuration」儲存捷徑，下次雙擊即可一鍵啟動)*
+
+---
+
+### 3. 開啟專案容器並編譯 (Open in Container & Build)
+
+1. 用 VS Code 開啟本專案資料夾。
+2. 按 `F1` 鍵（或點擊左下角綠色 `><` 按鈕），選擇 **`Dev Containers: Reopen in Container`**。
+3. 容器啟動後，VS Code 會自動載入開發環境並綁定顯示頻道 (`DISPLAY=host.docker.internal:0.0`)。
+4. 在容器終端機中編譯工作區：
+   ```bash
+   cd /workspace
+   colcon build
+   source install/setup.bash
+   ```
+
+> 💡 **顯示排錯小技巧**：
+> 若啟動模擬時出現 `could not connect to display`，請在容器終端機輸入：
+> ```bash
+> export DISPLAY=host.docker.internal:0.0
+> ```
+> 即可手動指定連接至 Windows XLaunch。
+
+---
+
+### 4. 執行模擬與現在的操作方式 (How to Run & Control)
+
+專案已完全整合**自動起飛懸停**與**互動式 HUD 鍵盤微調遙控**。請開啟兩個終端機：
+
+#### 終端機 1：啟動物理模擬 (Gazebo 3D 視窗)
 ```bash
-cd /workspace
-source /opt/ros/jazzy/setup.bash
-colcon build
-source install/setup.bash
+ros2 launch drone_description sim.launch.py
 ```
+- Gazebo 視窗將出現在 XLaunch 畫面上。
+- 無人機會自動解鎖、平穩起飛，並在 **2.0 公尺** 高度穩定懸停待命！
 
-### 4. 執行飛行模擬 (Run Simulation)
-
-#### 無人機自主起飛與定高懸停 (GUI 模式)
-```bash
-ros2 launch drone_description sim.launch.py launch_mission:=true
-```
-
-#### 無人機自主起飛與定高懸停 (Headless 伺服器模式)
-適合無顯示器環境或 CI/CD 自動化測試：
-```bash
-ros2 launch drone_description sim.launch.py headless:=true launch_mission:=true
-```
-
-### 5. 執行自動化飛行驗證腳本 (Automated Flight Test)
-工作區已內建自動化飛行測試與高度監測工具：
-```bash
-bash run_flight_test.sh
-```
-測試將自動拉起完整模擬堆疊，監聽 10 秒即時飛行狀態，輸出起飛高度增益並自動完成驗證退出。
-
-### 6. 即時飛行遙測儀表板 (Live HUD Telemetry Dashboard)
-在模擬進行時，可隨時在終端機中開啟即時 HUD 監控面板，即時查看各馬達推力、轉速 (RPM)、定高進度條與姿態儀：
-```bash
-bash show_telemetry.sh
-# 或是直接透過 ROS 2 啟動:
-ros2 run drone_mission_planner telemetry_dashboard
-```
-
-### 7. 互動式鍵盤遙控 + 即時 HUD 儀表板 (Interactive Teleop & HUD)
-開啟終端機執行遙控節點，即可在同一個視窗同時監控即時馬達推力、姿態、頻率與高度，並透過鍵盤即時手動操控無人機：
+#### 終端機 2：啟動即時遙測 HUD 儀表板與鍵盤遙控
 ```bash
 bash teleop.sh
-# 或直接透過 ROS 2 啟動:
-ros2 run drone_mission_planner teleop_keyboard
 ```
-**操控指南 (按一下即調整目標參數，免按 Enter！)**：
-- `W` / `S` 或 `↑` / `↓`：前進 / 後退 (每次按鍵微調目標 Pitch ±2.5°)
-- `A` / `D` 或 `←` / `→`：左移 / 右移 (每次按鍵微調目標 Roll ±2.5°)
-- `R` / `F`：調高 / 調低目標高度 (每次按鍵微調高度 ±0.2m)
-- `Q` / `E`：左轉偏航 / 右轉偏航 (每次按鍵微調偏航率 ±15°/s)
-- `Space` (空白鍵) 或 `X`：煞車！姿態角與偏航立即歸零回正，定高懸停
-- `Ctrl + C`：退出程式
+*(或執行 `ros2 run drone_mission_planner teleop_keyboard`)*
+- 終端機 2 會即時刷新 HUD 面板（顯示各軸馬達推力、RPM 轉速、總推力與 TWR、姿態角、即時高度與進度條）。
+- **免按 Enter！按一下即刻微調目標參數！**
+
+---
+
+### 5. 最新鍵盤操控指令一覽 (Interactive Teleop Controls)
+
+控制採用**步進累加式 (Latching Step Control)**，按一下即可調整一個檔位，鬆開後目標持續維持，並避開筆電鍵盤衝突：
+
+| 操作動作 | 按鍵 | 效果說明 (按一下即調整，免 Enter) |
+| :--- | :--- | :--- |
+| **前後平移 (Pitch)** | **`W`** 或 **`↑`**（前進）<br>**`S`** 或 **`↓`**（後退） | 每次按鍵微調目標俯仰角 **±2.5°**（可連續按累積加速，上限 ±12°） |
+| **左右平移 (Roll)** | **`A`** 或 **`←`**（左移）<br>**`D`** 或 **`→`**（右移） | 每次按鍵微調目標滾轉角 **±2.5°**（可連續按累積加速，上限 ±12°） |
+| **高度升降 (Altitude)** | **`R`**（上升）<br>**`F`**（下降） | 每次按鍵微調目標高度 **±0.2 公尺**（如 2.0m $\rightarrow$ 2.2m $\rightarrow$ 2.4m） |
+| **轉向偏航 (Yaw)** | **`Q`**（左轉逆時針）<br>**`E`**（右轉順時針） | 每次按鍵微調偏航角速度 **±15°/s**（真實物理力偶旋轉，上限 60°/s） |
+| **一鍵煞車回正** | **`Space (空白鍵)`** 或 **`X`** | **煞車！** 俯仰、滾轉與偏航立即歸零回正，保持當前高度定高懸停 |
+| **退出遙控** | **`Ctrl + C`** | 安全恢復終端機原始設定並關閉 |
+
+---
+
+### 6. 自動化飛行驗證與獨立 HUD 監控 (Tools)
+
+- **自動化飛行驗證 (Headless 快速測試)**：
+  ```bash
+  bash run_flight_test.sh
+  ```
+- **獨立即時遙測儀表板 (僅監看數值)**：
+  ```bash
+  bash show_telemetry.sh
+  ```
 
 ---
 

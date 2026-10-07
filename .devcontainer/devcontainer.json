@@ -16,12 +16,12 @@
     },
     "runArgs": [
         "--net=host",
-        "-e", "DISPLAY=${env:DISPLAY}",
         "-e", "NVIDIA_DRIVER_CAPABILITIES=all",
         "-v", "/tmp/.X11-unix:/tmp/.X11-unix",
         "--gpus", "all"
     ],
     "containerEnv": {
+        "DISPLAY": "host.docker.internal:0.0",
         "MESA_D3D12_DEFAULT_ADAPTER_NAME": "NVIDIA",
         "LIBGL_ALWAYS_SOFTWARE": "0"
     }
