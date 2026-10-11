@@ -11,6 +11,7 @@ import tty
 import termios
 import select
 
+
 class DroneTeleopHUD(Node):
     def __init__(self):
         super().__init__('teleop_keyboard')
@@ -30,6 +31,10 @@ class DroneTeleopHUD(Node):
         self.att_sub = self.create_subscription(
             Twist, '/cmd_attitude', self.att_callback, 10)
 
+        # 5. 訂閱空間感測器發布的 6 方位障礙/邊界距離
+        self.sensor_sub = self.create_subscription(
+            Float64MultiArray, '/drone/spatial_sensors', self.sensor_callback, 10)
+
         # 狀態變數 (Odom)
         self.x = 0.0
         self.y = 0.0
@@ -44,12 +49,17 @@ class DroneTeleopHUD(Node):
         self.pitch_rate = 0.0
         self.yaw_rate = 0.0
 
-        # 控制目標狀態 (按一下調整一步，長久保持直到煞車或微調)
-        self.target_z = 2.0         # 預設起飛定高 2.0 公尺
-        self.target_pitch_deg = 0.0 # 俯仰角 (前後，度)
-        self.target_roll_deg = 0.0  # 滾轉角 (左右，度)
+        # 控制目標狀態
+        self.target_z = 2.0            # 預設起飛定高 2.0 公尺
+        self.target_vx = 0.0           # 目標前進速度 (m/s)
+        self.target_vy = 0.0           # 目標側向速度 (m/s)
         self.target_yaw_rate_deg = 0.0 # 偏航角速度 (度/秒)
-        self.last_key_action = "無 (懸停待命)"
+        self.patrol_mode = False       # 自主巡航模式旗標
+        self.last_key_action = "無 (定點懸停待命)"
+
+        # 空間感測器數據 [前, 後, 左, 右, 頂, 底]
+        self.spatial_distances = [2.0, 2.0, 2.0, 2.0, 0.8, 2.0]
+        self.has_sensors = False
 
         # 底層反饋與馬達
         self.motor_thrusts = [0.0, 0.0, 0.0, 0.0]
@@ -58,7 +68,7 @@ class DroneTeleopHUD(Node):
         self.odom_freq = 0.0
         self.has_odom = False
 
-        # 終端設定：進入真實 RAW 模式，徹底免按 Enter，即按即生效！
+        # 終端設定：進入真實 RAW 模式，免按 Enter
         self.fd = sys.stdin.fileno()
         self.old_settings = termios.tcgetattr(self.fd)
         tty.setraw(self.fd)
@@ -105,6 +115,11 @@ class DroneTeleopHUD(Node):
     def att_callback(self, msg: Twist):
         self.cmd_thrust = msg.linear.z
 
+    def sensor_callback(self, msg: Float64MultiArray):
+        if len(msg.data) >= 6:
+            self.spatial_distances = list(msg.data[:6])
+            self.has_sensors = True
+
     def update_freq(self):
         self.odom_freq = self.odom_count
         self.odom_count = 0
@@ -118,7 +133,6 @@ class DroneTeleopHUD(Node):
         return int(round(rpm))
 
     def progress_bar(self, val, max_val=6.0, length=18):
-        """繪製平滑文字長條圖"""
         ratio = max(0.0, min(1.0, val / max_val))
         filled = int(round(length * ratio))
         bar = "█" * filled + "░" * (length - filled)
@@ -126,7 +140,6 @@ class DroneTeleopHUD(Node):
         return f"[{bar}] {percent:5.1f}%"
 
     def read_keys(self):
-        """無阻塞讀取所有輸入緩衝區，支援單字元與 ANSI 序列"""
         keys = []
         while True:
             rlist, _, _ = select.select([self.fd], [], [], 0.0)
@@ -136,7 +149,7 @@ class DroneTeleopHUD(Node):
             if not raw:
                 break
             
-            # 處理 ANSI 方向鍵與特殊鍵
+            # ANSI 方向鍵
             if b'\x1b[A' in raw:
                 keys.append('UP')
             elif b'\x1b[B' in raw:
@@ -146,7 +159,6 @@ class DroneTeleopHUD(Node):
             elif b'\x1b[C' in raw:
                 keys.append('RIGHT')
             else:
-                # 逐字元解析一般鍵
                 for b in raw:
                     if b == 3: # Ctrl + C
                         raise KeyboardInterrupt
@@ -166,6 +178,10 @@ class DroneTeleopHUD(Node):
                         keys.append('Q')
                     elif b in [ord('e'), ord('E')]:
                         keys.append('E')
+                    elif b in [ord('p'), ord('P')]:
+                        keys.append('P')
+                    elif b in [ord('m'), ord('M')]:
+                        keys.append('M')
                     elif b in [ord(' '), ord('x'), ord('X')]:
                         keys.append('SPACE')
         return keys
@@ -173,51 +189,70 @@ class DroneTeleopHUD(Node):
     def handle_input(self):
         keys = self.read_keys()
         for key in keys:
-            # 1. 平移前後 (Pitch) - 按一下調 +2.5° / -2.5°
+            # 1. 前進/後退速度 (Vx)
             if key in ['W', 'UP']:
-                self.target_pitch_deg = min(12.0, self.target_pitch_deg + 2.5)
-                self.last_key_action = f"前進微調 -> Pitch {self.target_pitch_deg:+.1f}° [W/↑]"
+                self.patrol_mode = False
+                self.target_vx = min(1.2, round(self.target_vx + 0.3, 2))
+                self.last_key_action = f"前進加速 -> Vx {self.target_vx:+.1f} m/s [W/↑]"
             elif key in ['S', 'DOWN']:
-                self.target_pitch_deg = max(-12.0, self.target_pitch_deg - 2.5)
-                self.last_key_action = f"後退微調 -> Pitch {self.target_pitch_deg:+.1f}° [S/↓]"
-            
-            # 2. 平移左右 (Roll) - 按一下調 -2.5° / +2.5°
+                self.patrol_mode = False
+                self.target_vx = max(-1.2, round(self.target_vx - 0.3, 2))
+                self.last_key_action = f"後退微調 -> Vx {self.target_vx:+.1f} m/s [S/↓]"
+
+            # 2. 左右平移速度 (Vy)
             elif key in ['A', 'LEFT']:
-                self.target_roll_deg = max(-12.0, self.target_roll_deg - 2.5)
-                self.last_key_action = f"左移微調 -> Roll {self.target_roll_deg:+.1f}° [A/←]"
+                self.patrol_mode = False
+                self.target_vy = min(1.2, round(self.target_vy + 0.3, 2))
+                self.last_key_action = f"左移加速 -> Vy {self.target_vy:+.1f} m/s [A/←]"
             elif key in ['D', 'RIGHT']:
-                self.target_roll_deg = min(12.0, self.target_roll_deg + 2.5)
-                self.last_key_action = f"右移微調 -> Roll {self.target_roll_deg:+.1f}° [D/→]"
-            
-            # 3. 高度升降 (R 升 / F 降) - 按一下調 +0.2m / -0.2m
+                self.patrol_mode = False
+                self.target_vy = max(-1.2, round(self.target_vy - 0.3, 2))
+                self.last_key_action = f"右移加速 -> Vy {self.target_vy:+.1f} m/s [D/→]"
+
+            # 3. 高度升降 (R 升 / F 降)
             elif key == 'R':
-                self.target_z = min(10.0, self.target_z + 0.2)
+                self.target_z = min(2.7, self.target_z + 0.2)
                 self.last_key_action = f"調高高度 -> {self.target_z:.1f} m [R]"
             elif key == 'F':
-                self.target_z = max(0.4, self.target_z - 0.2)
+                self.target_z = max(0.5, self.target_z - 0.2)
                 self.last_key_action = f"調低高度 -> {self.target_z:.1f} m [F]"
 
-            # 4. 偏航轉向 (Q 左轉 / E 右轉) - 按一下調 +15°/s / -15°/s
+            # 4. 偏航轉向 (Q 左轉 / E 右轉)
             elif key == 'Q':
-                self.target_yaw_rate_deg = min(60.0, self.target_yaw_rate_deg + 15.0)
+                self.target_yaw_rate_deg = min(45.0, self.target_yaw_rate_deg + 15.0)
                 self.last_key_action = f"左轉偏航 -> YawRate {self.target_yaw_rate_deg:+.1f}°/s [Q]"
             elif key == 'E':
-                self.target_yaw_rate_deg = max(-60.0, self.target_yaw_rate_deg - 15.0)
+                self.target_yaw_rate_deg = max(-45.0, self.target_yaw_rate_deg - 15.0)
                 self.last_key_action = f"右轉偏航 -> YawRate {self.target_yaw_rate_deg:+.1f}°/s [E]"
 
-            # 5. 急停煞車 / 姿態歸零水平懸停
-            elif key == 'SPACE':
-                self.target_pitch_deg = 0.0
-                self.target_roll_deg = 0.0
-                self.target_yaw_rate_deg = 0.0
-                self.last_key_action = "煞車回正水平懸停 [Space/X]"
+            # 5. 自主空間巡航模式切換 (P 開啟巡航 / M 切回手動)
+            elif key == 'P':
+                self.patrol_mode = True
+                self.target_vx = 0.0
+                self.target_vy = 0.0
+                self.last_key_action = "🤖 開啟自主範圍巡航探索模式 [P]"
+            elif key == 'M':
+                self.patrol_mode = False
+                self.target_vx = 0.0
+                self.target_vy = 0.0
+                self.last_key_action = "🎮 切回手動速度遙控模式 [M]"
 
-        # 發布指令至 /teleop_cmd (轉為弧度制)
+            # 6. 急停煞車 / 定點鎖定
+            elif key == 'SPACE':
+                self.patrol_mode = False
+                self.target_vx = 0.0
+                self.target_vy = 0.0
+                self.target_yaw_rate_deg = 0.0
+                self.last_key_action = "🛑 主動煞車定點鎖定懸停 [Space/X]"
+
+        # 發布指令至 /teleop_cmd
         twist = Twist()
-        twist.linear.x = float(math.radians(self.target_pitch_deg))
-        twist.linear.y = float(math.radians(self.target_roll_deg))
-        twist.linear.z = float(self.target_z) # 目標高度
+        twist.linear.x = float(self.target_vx)
+        twist.linear.y = float(self.target_vy)
+        twist.linear.z = float(self.target_z)
         twist.angular.z = float(math.radians(self.target_yaw_rate_deg))
+        # 使用 angular.y 作為巡航模式信標 (1.0 開啟 / -1.0 關閉)
+        twist.angular.y = 1.0 if self.patrol_mode else -1.0
         self.cmd_pub.publish(twist)
 
     def loop_callback(self):
@@ -226,51 +261,75 @@ class DroneTeleopHUD(Node):
 
     def render_dashboard(self):
         output = []
-        # ANSI 清除螢幕並重設游標至左上角
         output.append("\033[2J\033[H")
-        
+
         # 標題欄
         output.append("\033[1;36m========================================================================\033[0m")
-        output.append("\033[1;37;44m     🛸 NCU UAV TELEMETRY & KEYBOARD TELEOP HUD - ROS 2 JAZZY          \033[0m")
+        output.append("\033[1;37;44m   🛸 NCU UAV SPATIAL PERCEPTION & AUTO-BRAKE TELEOP HUD - ROS 2 JAZZY  \033[0m")
         output.append("\033[1;36m========================================================================\033[0m")
 
-        # 系統狀態與通訊
+        # 系統狀態與模式
         status_color = "\033[1;32m" if self.has_odom else "\033[1;31m"
-        flight_state = "UNKNOWN"
+        horiz_speed = math.sqrt(self.vx**2 + self.vy**2)
+        target_speed = math.hypot(self.target_vx, self.target_vy)
+
         if not self.has_odom:
             flight_state = "DISCONNECTED"
         elif self.z < 0.15:
-            flight_state = "ON GROUND / STANDBY (地面待機)"
-        elif abs(self.z - self.target_z) < 0.15 and abs(self.vz) < 0.1 and abs(self.target_pitch_deg) < 0.1 and abs(self.target_roll_deg) < 0.1:
-            flight_state = "STEADY HOVER (定高懸停中)"
+            flight_state = "ON GROUND / STANDBY (地面待機升空)"
+        elif self.patrol_mode:
+            flight_state = "🤖 AUTONOMOUS BOUNDED PATROL (自主範圍巡航中)"
+        elif target_speed < 0.05 and horiz_speed < 0.08 and abs(self.z - self.target_z) < 0.15:
+            flight_state = "LOCKED HOVER (定點定高鎖定懸停)"
+        elif target_speed < 0.05 and horiz_speed >= 0.08:
+            flight_state = "BRAKING (自動主動反推煞車中)"
         elif self.vz > 0.1:
-            flight_state = "CLIMBING (爬升中)"
+            flight_state = "CLIMBING (升空中)"
         elif self.vz < -0.1:
             flight_state = "DESCENDING (下降中)"
         else:
-            flight_state = "MANEUVERING (巡航機動中)"
+            flight_state = "NAVIGATING (手動巡航移動中)"
 
-        output.append(f" 📡 系統狀態: {status_color}{flight_state}\033[0m  |  Odom 頻率: \033[1;33m{int(self.odom_freq):3d} Hz\033[0m  |  總重: 1.20 kg (11.77 N)")
+        output.append(f" 📡 系統狀態: {status_color}{flight_state}\033[0m  |  Odom: \033[1;33m{int(self.odom_freq):3d} Hz\033[0m  |  總重: 0.70 kg (6.86 N)")
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
 
         # 1. 空間位置與高度狀態
         output.append("\033[1;33m[1. 空間位置與垂直定高 (Position & Altitude)]\033[0m")
-        alt_bar = self.progress_bar(self.z, max_val=max(3.0, self.target_z + 0.5), length=20)
+        alt_bar = self.progress_bar(self.z, max_val=max(3.0, self.target_z + 0.5), length=18)
         output.append(f"  高度 (Z)   : \033[1;32m{self.z:6.3f} m\033[0m / 目標 \033[1;36m{self.target_z:4.1f} m\033[0m  {alt_bar}")
         output.append(f"  垂直爬升率 : \033[1;37m{self.vz:+6.3f} m/s\033[0m   |  高度誤差 : \033[1;35m{self.target_z - self.z:+6.3f} m\033[0m")
-        horiz_speed = math.sqrt(self.vx**2 + self.vy**2)
-        output.append(f"  平面位置   : X={self.x:+6.3f} m, Y={self.y:+6.3f} m  |  地速: {horiz_speed:5.2f} m/s")
+        output.append(f"  平面位置   : X={self.x:+6.3f} m, Y={self.y:+6.3f} m  |  地速: \033[1;32m{horiz_speed:5.2f} m/s\033[0m")
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
 
-        # 2. 姿態與角速度 (Attitude & Angular Rates)
-        output.append("\033[1;33m[2. 機體姿態儀 (Attitude Indicator - RPY)]\033[0m")
-        output.append(f"  滾轉 (Roll)  : \033[1;36m{self.roll:+6.2f}°\033[0m (目標: \033[1;35m{self.target_roll_deg:+4.1f}°\033[0m)  |  角速度: {self.roll_rate:+6.1f}°/s")
-        output.append(f"  俯仰 (Pitch) : \033[1;36m{self.pitch:+6.2f}°\033[0m (目標: \033[1;35m{self.target_pitch_deg:+4.1f}°\033[0m)  |  角速度: {self.pitch_rate:+6.1f}°/s")
+        # 2. 空間環境感測與邊界約束 (Spatial Perception Geofence)
+        df, db, dl, dr, dt, dbot = self.spatial_distances
+        output.append("\033[1;33m[2. 🛡️ 軟體空間感知與虛擬安全邊界雷達 (Virtual Spatial Sensors)]\033[0m")
+        
+        # 邊界警報評估
+        min_dist = min(df, db, dl, dr)
+        if min_dist < 0.4:
+            boundary_alert = "\033[1;31m🛑 邊界軟體制動 (BOUNDARY SOFT-BRAKE ACTIVE)\033[0m"
+        elif min_dist < 0.8:
+            boundary_alert = "\033[1;33m⚠️  接近邊界緩衝區 (PROXIMITY WARNING)\033[0m"
+        else:
+            boundary_alert = "\033[1;32m🟢 空間充足正常 (SAFE INTERIOR ZONE)\033[0m"
+
+        output.append(f"  安全空間範圍 : X∈[-2.0, +2.0]m, Y∈[-2.0, +2.0]m, Z∈[0.4, 2.8]m")
+        output.append(f"  邊界防撞狀態 : {boundary_alert}")
+        output.append(f"  前向 (Front) : \033[1;36m{df:4.2f} m\033[0m  |  後向 (Back) : \033[1;36m{db:4.2f} m\033[0m")
+        output.append(f"  左側 (Left)  : \033[1;36m{dl:4.2f} m\033[0m  |  右側 (Right): \033[1;36m{dr:4.2f} m\033[0m")
+        output.append(f"  頂部 (Top)   : \033[1;36m{dt:4.2f} m\033[0m  |  底部 (Floor): \033[1;36m{dbot:4.2f} m\033[0m")
+        output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
+
+        # 3. 姿態與角速度 (Attitude & Angular Rates)
+        output.append("\033[1;33m[3. 機體姿態儀 (Attitude Indicator - RPY)]\033[0m")
+        output.append(f"  滾轉 (Roll)  : \033[1;36m{self.roll:+6.2f}°\033[0m  |  角速度: {self.roll_rate:+6.1f}°/s")
+        output.append(f"  俯仰 (Pitch) : \033[1;36m{self.pitch:+6.2f}°\033[0m  |  角速度: {self.pitch_rate:+6.1f}°/s")
         output.append(f"  航向 (Yaw)   : \033[1;36m{self.yaw:+6.2f}°\033[0m (目標偏航率: \033[1;35m{self.target_yaw_rate_deg:+4.1f}°/s\033[0m)")
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
 
-        # 3. 馬達推力、轉速與動力遙測 (Motor Dynamics)
-        output.append("\033[1;33m[3. 各軸馬達輸出與動力遙測 (Motor Dynamics)]\033[0m")
+        # 4. 馬達推力、轉速與動力遙測 (Motor Dynamics)
+        output.append("\033[1;33m[4. 各軸馬達輸出與動力遙測 (Motor Dynamics - Smooth Output)]\033[0m")
         motor_names = [
             ("M0 [前左 FL]", self.motor_thrusts[0]),
             ("M1 [後左 RL]", self.motor_thrusts[1]),
@@ -281,32 +340,30 @@ class DroneTeleopHUD(Node):
         total_thrust = sum(self.motor_thrusts)
         for name, t in motor_names:
             rpm = self.calc_rpm(t)
-            bar = self.progress_bar(t, max_val=5.0, length=18)
+            bar = self.progress_bar(t, max_val=3.5, length=16)
             output.append(f"  {name} : \033[1;32m{t:5.2f} N\033[0m | \033[1;37m{rpm:5d} RPM\033[0m {bar}")
 
-        twr = total_thrust / 11.77 if self.has_odom else 0.0
-        output.append(f"  總推力合計 : \033[1;32m{total_thrust:6.2f} N\033[0m (推重比 TWR: \033[1;33m{twr:4.2f}\033[0m / 懸停需 11.77 N)")
+        twr = total_thrust / 6.86 if self.has_odom else 0.0
+        output.append(f"  總推力合計 : \033[1;32m{total_thrust:6.2f} N\033[0m (推重比 TWR: \033[1;33m{twr:4.2f}\033[0m / 懸停需 6.86 N)")
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
 
-        # 4. 鍵盤微調目標狀態與即時操控指南
-        output.append("\033[1;33m[4. 🎮 鍵盤微調目標狀態 (按一下即調整，免按 Enter！)]\033[0m")
+        # 5. 速度指令與操控指南
+        mode_str = "\033[1;32m🤖 自主邊界巡航模式\033[0m" if self.patrol_mode else "\033[1;33m🎮 鍵盤手動速度控制\033[0m"
+        output.append(f"\033[1;33m[5. 🎮 操控狀態與快速鍵一覽 (當前: {mode_str})]\033[0m")
         output.append(f"  最新操作動作 : \033[1;32;40m {self.last_key_action} \033[0m")
-        output.append(f"  目標俯仰 Pitch : \033[1;35m{self.target_pitch_deg:+5.1f}°\033[0m  (\033[1;37mW / ↑\033[0m 前傾 +2.5°, \033[1;37mS / ↓\033[0m 後仰 -2.5°)")
-        output.append(f"  目標滾轉 Roll  : \033[1;35m{self.target_roll_deg:+5.1f}°\033[0m  (\033[1;37mA / ←\033[0m 左傾 -2.5°, \033[1;37mD / →\033[0m 右傾 +2.5°)")
-        output.append(f"  目標高度 Alt   : \033[1;36m{self.target_z:5.1f} m\033[0m  (\033[1;37mR\033[0m 上升 +0.2m, \033[1;37mF\033[0m 下降 -0.2m)")
-        output.append(f"  目標偏航 YawRate: \033[1;35m{self.target_yaw_rate_deg:+5.1f}°/s\033[0m(\033[1;37mQ\033[0m 逆時針左轉 +15°, \033[1;37mE\033[0m 順時針右轉 -15°)")
-        output.append("  \033[1;33m[Space (空白鍵) 或 X]\033[0m : 煞車！姿態立即歸零定高懸停")
-        output.append("  \033[1;31m[Ctrl + C]\033[0m : 退出遙控")
+        output.append(f"  前進/側向指令: Vx={self.target_vx:+.2f} m/s, Vy={self.target_vy:+.2f} m/s | Alt={self.target_z:.1f} m")
+        output.append("  \033[1;37m[W/S/A/D]\033[0m: 前後左右速度  |  \033[1;37m[R/F]\033[0m: 升降  |  \033[1;37m[Q/E]\033[0m: 偏航轉向")
+        output.append("  \033[1;32m[P]\033[0m: 開啟自主邊界巡航探索  |  \033[1;33m[M]\033[0m: 切回手動  |  \033[1;31m[Space]\033[0m: 急停煞車鎖定")
         output.append("\033[1;36m========================================================================\033[0m")
 
         sys.stdout.write("\r" + "\n\r".join(output) + "\r\n")
         sys.stdout.flush()
 
     def cleanup(self):
-        # 恢復終端機原始設定
         termios.tcsetattr(self.fd, termios.TCSADRAIN, self.old_settings)
         sys.stdout.write("\033[0m\r\n遙控與儀表板已安全關閉。\r\n")
         sys.stdout.flush()
+
 
 def main(args=None):
     rclpy.init(args=args)
@@ -319,6 +376,7 @@ def main(args=None):
         hud.cleanup()
         hud.destroy_node()
         rclpy.shutdown()
+
 
 if __name__ == '__main__':
     main()

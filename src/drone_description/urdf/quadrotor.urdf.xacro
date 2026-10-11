@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="quadrotor">
-    <!-- 物理常數設定 -->
-    <xacro:property name="mass" value="1.0" />
+    <!-- 物理常數設定 (總重改為 0.70 kg：機身 0.62 kg + 4 個旋翼各 0.02 kg) -->
+    <xacro:property name="mass" value="0.62" />
     <xacro:property name="arm_length" value="0.25" />
     <xacro:property name="body_height" value="0.1" />
 
@@ -16,9 +16,9 @@
         </collision>
         <inertial>
             <mass value="${mass}"/>
-            <inertia ixx="${mass / 12.0 * (arm_length*arm_length + body_height*body_height)}" ixy="0.0" ixz="0.0"
-                     iyy="${mass / 12.0 * (arm_length*arm_length + body_height*body_height)}" iyz="0.0"
-                     izz="${mass / 12.0 * (arm_length*arm_length + arm_length*arm_length)}"/>
+            <inertia ixx="${mass / 12.0 * ((arm_length*2)*(arm_length*2) + body_height*body_height)}" ixy="0.0" ixz="0.0"
+                     iyy="${mass / 12.0 * ((arm_length*2)*(arm_length*2) + body_height*body_height)}" iyz="0.0"
+                     izz="${mass / 12.0 * ((arm_length*2)*(arm_length*2) + (arm_length*2)*(arm_length*2))}"/>
         </inertial>
     </link>
 
@@ -31,8 +31,8 @@
                 <material name="black"><color rgba="0.1 0.1 0.1 1"/></material>
             </visual>
             <inertial>
-                <mass value="0.05"/>
-                <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0002"/>
+                <mass value="0.02"/>
+                <inertia ixx="0.00005" ixy="0" ixz="0" iyy="0.00005" iyz="0" izz="0.0001"/>
             </inertial>
         </link>
         <joint name="${name}_joint" type="revolute">

@@ -29,7 +29,13 @@ class TelemetryDashboard(Node):
         self.teleop_sub = self.create_subscription(
             Twist, '/teleop_cmd', self.teleop_callback, 10)
 
+        # 訂閱空間感測器發布的 6 方位障礙/邊界距離
+        self.sensor_sub = self.create_subscription(
+            Float64MultiArray, '/drone/spatial_sensors', self.sensor_callback, 10)
+
         # 狀態變數
+        self.spatial_distances = [2.0, 2.0, 2.0, 2.0, 0.8, 2.0]
+        self.has_sensors = False
         self.x = 0.0
         self.y = 0.0
         self.z = 0.0
@@ -105,6 +111,11 @@ class TelemetryDashboard(Node):
         self.target_pitch = math.degrees(msg.angular.y)
         self.target_yaw_rate = math.degrees(msg.angular.z)
 
+    def sensor_callback(self, msg: Float64MultiArray):
+        if len(msg.data) >= 6:
+            self.spatial_distances = list(msg.data[:6])
+            self.has_sensors = True
+
     def teleop_callback(self, msg: Twist):
         if msg.linear.z > 0.1:
             self.target_z = float(msg.linear.z)
@@ -136,7 +147,7 @@ class TelemetryDashboard(Node):
         
         # 標題欄
         output.append("\033[1;36m========================================================================\033[0m")
-        output.append("\033[1;37;44m        🛸 NCU UAV TELEMETRY & FLIGHT DASHBOARD - ROS 2 JAZZY         \033[0m")
+        output.append("\033[1;37;44m        🛸 NCU UAV TELEMETRY & SPATIAL DASHBOARD - ROS 2 JAZZY         \033[0m")
         output.append("\033[1;36m========================================================================\033[0m")
 
         # 飛行模式與通訊狀態
@@ -153,7 +164,7 @@ class TelemetryDashboard(Node):
         else:
             flight_state = "MANEUVERING"
 
-        output.append(f" 📡 系統狀態: {status_color}{flight_state}\033[0m  |  Odom 頻率: \033[1;33m{int(self.odom_freq):3d} Hz\033[0m  |  總重: 1.20 kg (11.77 N)")
+        output.append(f" 📡 系統狀態: {status_color}{flight_state}\033[0m  |  Odom 頻率: \033[1;33m{int(self.odom_freq):3d} Hz\033[0m  |  總重: 0.70 kg (6.86 N)")
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
 
         # 1. 空間位置與高度狀態
@@ -165,8 +176,14 @@ class TelemetryDashboard(Node):
         output.append(f"  平面位置   : X={self.x:+6.3f} m, Y={self.y:+6.3f} m  |  地速: {horiz_speed:5.2f} m/s")
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
 
-        # 2. 姿態與角速度 (Attitude & Angular Rates)
-        output.append("\033[1;33m[2. 機體姿態儀 (Attitude Indicator - RPY)]\033[0m")
+        # 2. 空間環境感測與邊界約束 (Spatial Geofence Sensors)
+        df, db, dl, dr, dt, dbot = self.spatial_distances
+        output.append("\033[1;33m[2. 🛡️ 軟體空間感知與虛擬安全邊界雷達 (Virtual Spatial Sensors)]\033[0m")
+        output.append(f"  前向: \033[1;36m{df:4.2f} m\033[0m | 後向: \033[1;36m{db:4.2f} m\033[0m | 左側: \033[1;36m{dl:4.2f} m\033[0m | 右側: \033[1;36m{dr:4.2f} m\033[0m | 頂部: \033[1;36m{dt:4.2f} m\033[0m")
+        output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
+
+        # 3. 姿態與角速度 (Attitude & Angular Rates)
+        output.append("\033[1;33m[3. 機體姿態儀 (Attitude Indicator - RPY)]\033[0m")
         output.append(f"  滾轉 (Roll)  : \033[1;36m{self.roll:+6.2f}°\033[0m (目標: {self.target_roll:+4.1f}°)  |  角速度: {self.roll_rate:+6.1f}°/s")
         output.append(f"  俯仰 (Pitch) : \033[1;36m{self.pitch:+6.2f}°\033[0m (目標: {self.target_pitch:+4.1f}°)  |  角速度: {self.pitch_rate:+6.1f}°/s")
         output.append(f"  航向 (Yaw)   : \033[1;36m{self.yaw:+6.2f}°\033[0m (偏航率: {self.yaw_rate:+5.1f}°/s)")
@@ -184,11 +201,11 @@ class TelemetryDashboard(Node):
         total_thrust = sum(self.motor_thrusts)
         for name, t in motor_names:
             rpm = self.calc_rpm(t)
-            bar = self.progress_bar(t, max_val=5.0, length=18)
+            bar = self.progress_bar(t, max_val=4.0, length=18)
             output.append(f"  {name} : \033[1;32m{t:5.2f} N\033[0m | \033[1;37m{rpm:5d} RPM\033[0m {bar}")
 
-        twr = total_thrust / 11.77 if self.has_odom else 0.0
-        output.append(f"  總推力合計 : \033[1;32m{total_thrust:6.2f} N\033[0m (推重比 TWR: \033[1;33m{twr:4.2f}\033[0m / 懸停需 11.77 N)")
+        twr = total_thrust / 6.86 if self.has_odom else 0.0
+        output.append(f"  總推力合計 : \033[1;32m{total_thrust:6.2f} N\033[0m (推重比 TWR: \033[1;33m{twr:4.2f}\033[0m / 懸停需 6.86 N)")
         output.append("\033[1;36m========================================================================\033[0m")
         output.append("\033[0;37m 按 Ctrl + C 即可退出儀表板監控\033[0m\n")
 
