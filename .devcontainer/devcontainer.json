@@ -1,4 +1,4 @@
- {
+{
     "name": "ROS 2 Drone Environment",
     "build": {
         "dockerfile": "Dockerfile"
@@ -16,13 +16,18 @@
     },
     "runArgs": [
         "--net=host",
-        "-e", "NVIDIA_DRIVER_CAPABILITIES=all",
+        "--ipc=host",
+        "--gpus", "all",
         "-v", "/tmp/.X11-unix:/tmp/.X11-unix",
-        "--gpus", "all"
+        "-v", "/usr/lib/wsl:/usr/lib/wsl"
     ],
     "containerEnv": {
         "DISPLAY": "host.docker.internal:0.0",
+        "GALLIUM_DRIVER": "d3d12",
         "MESA_D3D12_DEFAULT_ADAPTER_NAME": "NVIDIA",
-        "LIBGL_ALWAYS_SOFTWARE": "0"
+        "LD_LIBRARY_PATH": "/usr/lib/wsl/lib:$LD_LIBRARY_PATH",
+        "LIBGL_ALWAYS_SOFTWARE": "0",
+        "NVIDIA_VISIBLE_DEVICES": "all",
+        "NVIDIA_DRIVER_CAPABILITIES": "all,graphics,utility,display"
     }
 }

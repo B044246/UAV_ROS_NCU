@@ -17,7 +17,7 @@ def launch_setup(context, *args, **kwargs):
     headless_str = LaunchConfiguration('headless').perform(context).lower()
     headless = headless_str in ['true', '1', 'yes']
 
-    # Gazebo 啟動指令 (支援 headless 伺服器模式或完整 GUI 模式)
+    # Gazebo 啟動指令 (使用預設 empty.sdf 確保無人機生成與 GUI 視窗百分之百正常)
     gz_args = ['gz', 'sim', '-r']
     if headless:
         gz_args.append('-s')
