@@ -49,12 +49,16 @@ class TelemetryDashboard(Node):
         self.pitch_rate = 0.0
         self.yaw_rate = 0.0
 
-        # 目標值
+        # 目標值與模式
         self.target_z = 2.0
         self.target_roll = 0.0
         self.target_pitch = 0.0
         self.target_yaw_rate = 0.0
         self.cmd_thrust = 0.0
+        self.is_rth = False
+        self.is_patrol = False
+        self.home_x = 0.0
+        self.home_y = 0.0
 
         # 馬達推力 (N)
         self.motor_thrusts = [0.0, 0.0, 0.0, 0.0]
@@ -71,9 +75,13 @@ class TelemetryDashboard(Node):
         self.freq_timer = self.create_timer(1.0, self.update_freq)
 
     def odom_callback(self, msg: Odometry):
+        pos = msg.pose.pose.position
+        if not self.has_odom or pos.z < 0.15:
+            self.home_x = pos.x
+            self.home_y = pos.y
+
         self.has_odom = True
         self.odom_count += 1
-        pos = msg.pose.pose.position
         self.x, self.y, self.z = pos.x, pos.y, pos.z
 
         vel = msg.twist.twist.linear
@@ -119,6 +127,15 @@ class TelemetryDashboard(Node):
     def teleop_callback(self, msg: Twist):
         if msg.linear.z > 0.1:
             self.target_z = float(msg.linear.z)
+        if msg.angular.y > 1.5:
+            self.is_rth = True
+            self.is_patrol = False
+        elif msg.angular.y > 0.5:
+            self.is_patrol = True
+            self.is_rth = False
+        else:
+            self.is_rth = False
+            self.is_patrol = False
 
     def update_freq(self):
         self.odom_freq = self.odom_count
@@ -153,10 +170,15 @@ class TelemetryDashboard(Node):
         # 飛行模式與通訊狀態
         status_color = "\033[1;32m" if self.has_odom else "\033[1;31m"
         flight_state = "UNKNOWN"
+        dist_home = math.hypot(self.x - self.home_x, self.y - self.home_y)
         if not self.has_odom:
             flight_state = "DISCONNECTED"
         elif self.z < 0.15:
             flight_state = "ON GROUND / STANDBY"
+        elif self.is_rth:
+            flight_state = f"🏠 RETURNING HOME (一鍵返航中 | 距起點 {dist_home:.2f}m)"
+        elif self.is_patrol:
+            flight_state = "🤖 AUTONOMOUS PATROL (自主巡航中)"
         elif abs(self.z - self.target_z) < 0.15 and abs(self.vz) < 0.1:
             flight_state = "STEADY HOVER (定高懸停中)"
         elif self.vz > 0.1:
@@ -179,7 +201,9 @@ class TelemetryDashboard(Node):
         # 2. 空間環境感測與邊界約束 (Spatial Geofence Sensors)
         df, db, dl, dr, dt, dbot = self.spatial_distances
         output.append("\033[1;33m[2. 🛡️ 軟體空間感知與虛擬安全邊界雷達 (Virtual Spatial Sensors)]\033[0m")
-        output.append(f"  前向: \033[1;36m{df:4.2f} m\033[0m | 後向: \033[1;36m{db:4.2f} m\033[0m | 左側: \033[1;36m{dl:4.2f} m\033[0m | 右側: \033[1;36m{dr:4.2f} m\033[0m | 頂部: \033[1;36m{dt:4.2f} m\033[0m")
+        output.append(f"  空間範圍限制 : X∈[-4.0, +4.0]m, Y∈[-4.0, +4.0]m, Z∈[0.35, 6.0]m")
+        output.append(f"  前向: \033[1;36m{df:4.2f} m\033[0m | 後向: \033[1;36m{db:4.2f} m\033[0m | 左側: \033[1;36m{dl:4.2f} m\033[0m | 右側: \033[1;36m{dr:4.2f} m\033[0m")
+        output.append(f"  頂部: \033[1;36m{dt:4.2f} m\033[0m | 底部: \033[1;36m{dbot:4.2f} m\033[0m")
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
 
         # 3. 姿態與角速度 (Attitude & Angular Rates)

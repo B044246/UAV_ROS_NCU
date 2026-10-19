@@ -55,6 +55,9 @@ class DroneTeleopHUD(Node):
         self.target_vy = 0.0           # 目標側向速度 (m/s)
         self.target_yaw_rate_deg = 0.0 # 偏航角速度 (度/秒)
         self.patrol_mode = False       # 自主巡航模式旗標
+        self.rth_mode = False          # 一鍵返航模式旗標
+        self.home_x = 0.0              # 起飛原點 X
+        self.home_y = 0.0              # 起飛原點 Y
         self.last_key_action = "無 (定點懸停待命)"
 
         # 空間感測器數據 [前, 後, 左, 右, 頂, 底]
@@ -79,9 +82,13 @@ class DroneTeleopHUD(Node):
         self.freq_timer = self.create_timer(1.0, self.update_freq)
 
     def odom_callback(self, msg: Odometry):
+        pos = msg.pose.pose.position
+        if not self.has_odom or pos.z < 0.15:
+            self.home_x = pos.x
+            self.home_y = pos.y
+
         self.has_odom = True
         self.odom_count += 1
-        pos = msg.pose.pose.position
         self.x, self.y, self.z = pos.x, pos.y, pos.z
 
         vel = msg.twist.twist.linear
@@ -178,6 +185,8 @@ class DroneTeleopHUD(Node):
                         keys.append('Q')
                     elif b in [ord('e'), ord('E')]:
                         keys.append('E')
+                    elif b in [ord('h'), ord('H')]:
+                        keys.append('H')
                     elif b in [ord('p'), ord('P')]:
                         keys.append('P')
                     elif b in [ord('m'), ord('M')]:
@@ -192,26 +201,30 @@ class DroneTeleopHUD(Node):
             # 1. 前進/後退速度 (Vx)
             if key in ['W', 'UP']:
                 self.patrol_mode = False
+                self.rth_mode = False
                 self.target_vx = min(1.2, round(self.target_vx + 0.3, 2))
                 self.last_key_action = f"前進加速 -> Vx {self.target_vx:+.1f} m/s [W/↑]"
             elif key in ['S', 'DOWN']:
                 self.patrol_mode = False
+                self.rth_mode = False
                 self.target_vx = max(-1.2, round(self.target_vx - 0.3, 2))
                 self.last_key_action = f"後退微調 -> Vx {self.target_vx:+.1f} m/s [S/↓]"
 
             # 2. 左右平移速度 (Vy)
             elif key in ['A', 'LEFT']:
                 self.patrol_mode = False
+                self.rth_mode = False
                 self.target_vy = min(1.2, round(self.target_vy + 0.3, 2))
                 self.last_key_action = f"左移加速 -> Vy {self.target_vy:+.1f} m/s [A/←]"
             elif key in ['D', 'RIGHT']:
                 self.patrol_mode = False
+                self.rth_mode = False
                 self.target_vy = max(-1.2, round(self.target_vy - 0.3, 2))
                 self.last_key_action = f"右移加速 -> Vy {self.target_vy:+.1f} m/s [D/→]"
 
             # 3. 高度升降 (R 升 / F 降)
             elif key == 'R':
-                self.target_z = min(2.7, self.target_z + 0.2)
+                self.target_z = min(5.8, self.target_z + 0.2)
                 self.last_key_action = f"調高高度 -> {self.target_z:.1f} m [R]"
             elif key == 'F':
                 self.target_z = max(0.5, self.target_z - 0.2)
@@ -225,21 +238,32 @@ class DroneTeleopHUD(Node):
                 self.target_yaw_rate_deg = max(-45.0, self.target_yaw_rate_deg - 15.0)
                 self.last_key_action = f"右轉偏航 -> YawRate {self.target_yaw_rate_deg:+.1f}°/s [E]"
 
-            # 5. 自主空間巡航模式切換 (P 開啟巡航 / M 切回手動)
+            # 5. 一鍵返航起飛點 (H 當 Home 鍵)
+            elif key == 'H':
+                self.rth_mode = True
+                self.patrol_mode = False
+                self.target_vx = 0.0
+                self.target_vy = 0.0
+                self.last_key_action = "🏠 一鍵返航起飛點 (Return-To-Home) [H]"
+
+            # 6. 自主空間巡航模式切換 (P 開啟巡航 / M 切回手動)
             elif key == 'P':
                 self.patrol_mode = True
+                self.rth_mode = False
                 self.target_vx = 0.0
                 self.target_vy = 0.0
                 self.last_key_action = "🤖 開啟自主範圍巡航探索模式 [P]"
             elif key == 'M':
                 self.patrol_mode = False
+                self.rth_mode = False
                 self.target_vx = 0.0
                 self.target_vy = 0.0
                 self.last_key_action = "🎮 切回手動速度遙控模式 [M]"
 
-            # 6. 急停煞車 / 定點鎖定
+            # 7. 急停煞車 / 定點鎖定
             elif key == 'SPACE':
                 self.patrol_mode = False
+                self.rth_mode = False
                 self.target_vx = 0.0
                 self.target_vy = 0.0
                 self.target_yaw_rate_deg = 0.0
@@ -251,8 +275,13 @@ class DroneTeleopHUD(Node):
         twist.linear.y = float(self.target_vy)
         twist.linear.z = float(self.target_z)
         twist.angular.z = float(math.radians(self.target_yaw_rate_deg))
-        # 使用 angular.y 作為巡航模式信標 (1.0 開啟 / -1.0 關閉)
-        twist.angular.y = 1.0 if self.patrol_mode else -1.0
+        # 使用 angular.y 作為模式信標 (2.0 = 一鍵返航 RTH, 1.0 = 自主巡航, -1.0 = 手動/急停)
+        if self.rth_mode:
+            twist.angular.y = 2.0
+        elif self.patrol_mode:
+            twist.angular.y = 1.0
+        else:
+            twist.angular.y = -1.0
         self.cmd_pub.publish(twist)
 
     def loop_callback(self):
@@ -273,10 +302,13 @@ class DroneTeleopHUD(Node):
         horiz_speed = math.sqrt(self.vx**2 + self.vy**2)
         target_speed = math.hypot(self.target_vx, self.target_vy)
 
+        dist_home = math.hypot(self.x - self.home_x, self.y - self.home_y)
         if not self.has_odom:
             flight_state = "DISCONNECTED"
         elif self.z < 0.15:
             flight_state = "ON GROUND / STANDBY (地面待機升空)"
+        elif self.rth_mode:
+            flight_state = f"🏠 RETURNING HOME (一鍵返航中 | 距起點 {dist_home:.2f}m)"
         elif self.patrol_mode:
             flight_state = "🤖 AUTONOMOUS BOUNDED PATROL (自主範圍巡航中)"
         elif target_speed < 0.05 and horiz_speed < 0.08 and abs(self.z - self.target_z) < 0.15:
@@ -314,7 +346,7 @@ class DroneTeleopHUD(Node):
         else:
             boundary_alert = "\033[1;32m🟢 空間充足正常 (SAFE INTERIOR ZONE)\033[0m"
 
-        output.append(f"  安全空間範圍 : X∈[-2.0, +2.0]m, Y∈[-2.0, +2.0]m, Z∈[0.4, 2.8]m")
+        output.append(f"  安全空間範圍 : X∈[-4.0, +4.0]m, Y∈[-4.0, +4.0]m, Z∈[0.35, 6.0]m")
         output.append(f"  邊界防撞狀態 : {boundary_alert}")
         output.append(f"  前向 (Front) : \033[1;36m{df:4.2f} m\033[0m  |  後向 (Back) : \033[1;36m{db:4.2f} m\033[0m")
         output.append(f"  左側 (Left)  : \033[1;36m{dl:4.2f} m\033[0m  |  右側 (Right): \033[1;36m{dr:4.2f} m\033[0m")
@@ -348,12 +380,17 @@ class DroneTeleopHUD(Node):
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
 
         # 5. 速度指令與操控指南
-        mode_str = "\033[1;32m🤖 自主邊界巡航模式\033[0m" if self.patrol_mode else "\033[1;33m🎮 鍵盤手動速度控制\033[0m"
+        if self.rth_mode:
+            mode_str = "\033[1;35m🏠 一鍵返航起飛點 (RTH)\033[0m"
+        elif self.patrol_mode:
+            mode_str = "\033[1;32m🤖 自主邊界巡航模式\033[0m"
+        else:
+            mode_str = "\033[1;33m🎮 鍵盤手動速度控制\033[0m"
         output.append(f"\033[1;33m[5. 🎮 操控狀態與快速鍵一覽 (當前: {mode_str})]\033[0m")
         output.append(f"  最新操作動作 : \033[1;32;40m {self.last_key_action} \033[0m")
         output.append(f"  前進/側向指令: Vx={self.target_vx:+.2f} m/s, Vy={self.target_vy:+.2f} m/s | Alt={self.target_z:.1f} m")
         output.append("  \033[1;37m[W/S/A/D]\033[0m: 前後左右速度  |  \033[1;37m[R/F]\033[0m: 升降  |  \033[1;37m[Q/E]\033[0m: 偏航轉向")
-        output.append("  \033[1;32m[P]\033[0m: 開啟自主邊界巡航探索  |  \033[1;33m[M]\033[0m: 切回手動  |  \033[1;31m[Space]\033[0m: 急停煞車鎖定")
+        output.append("  \033[1;35m[H]\033[0m: 一鍵返航 (RTH)  |  \033[1;32m[P]\033[0m: 自主巡航  |  \033[1;33m[M]\033[0m: 切回手動  |  \033[1;31m[Space]\033[0m: 急停煞車")
         output.append("\033[1;36m========================================================================\033[0m")
 
         sys.stdout.write("\r" + "\n\r".join(output) + "\r\n")

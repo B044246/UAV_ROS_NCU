@@ -55,12 +55,12 @@ def main():
         xs = [p[1] for p in node.positions]
         ys = [p[2] for p in node.positions]
         zs = [p[3] for p in node.positions]
-        print(f"X range: [{min(xs):.2f}, {max(xs):.2f}] m (Boundary: [-2.0, +2.0] m)")
-        print(f"Y range: [{min(ys):.2f}, {max(ys):.2f}] m (Boundary: [-2.0, +2.0] m)")
-        print(f"Z range: [{min(zs):.2f}, {max(zs):.2f}] m (Boundary: [ 0.4,  2.8] m)")
+        print(f"X range: [{min(xs):.2f}, {max(xs):.2f}] m (Boundary: [-4.0, +4.0] m)")
+        print(f"Y range: [{min(ys):.2f}, {max(ys):.2f}] m (Boundary: [-4.0, +4.0] m)")
+        print(f"Z range: [{min(zs):.2f}, {max(zs):.2f}] m (Boundary: [ 0.35, 6.0] m)")
 
         # Verify all positions strictly inside geofence
-        in_bounds = all(-2.05 <= x <= 2.05 and -2.05 <= y <= 2.05 and 0.0 <= z <= 2.85 for x, y, z in zip(xs, ys, zs))
+        in_bounds = all(-4.05 <= x <= 4.05 and -4.05 <= y <= 4.05 and 0.0 <= z <= 6.05 for x, y, z in zip(xs, ys, zs))
         moved = (max(xs) - min(xs) > 0.3) or (max(ys) - min(ys) > 0.3)
         if in_bounds and moved:
             print(">>> SUCCESS: Drone autonomously moved within safe bounded space without boundary violation! <<<")

@@ -35,7 +35,7 @@ def main():
             roll_deg = math.degrees(math.atan2(sinr, cosr))
             sinp = 2.0 * (q.w * q.y - q.z * q.x)
             pitch_deg = math.degrees(math.asin(max(-1.0, min(1.0, sinp))))
-            print(f"[Flight Status] z = {pos.z:.3f} m, vz = {vel.z:+.3f} m/s | Roll = {roll_deg:+.1f}°, Pitch = {pitch_deg:+.1f}°", flush=True)
+            print(f"[Flight Status] z = {pos.z:.3f} m, vz = {vel.z:+.3f} m/s | Roll = {roll_deg:+.1f}°, Pitch = {pitch_deg:+.1f}° | frame: {node.latest_odom.header.frame_id} -> {node.latest_odom.child_frame_id} | vel: ({vel.x:.2f}, {vel.y:.2f})", flush=True)
 
     print("=== FINAL FLIGHT REPORT ===")
     if node.history:
