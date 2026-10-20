@@ -12,8 +12,12 @@ graph TD
         MP[drone_mission_planner<br/>mission_planner] -->|/cmd_attitude<br/>(總推力, 目標 Roll/Pitch/Yaw)| FC
     end
 
-    subgraph 底層飛控內環 (C++ 100Hz)
-        FC[native_drone_core<br/>flight_controller_node] -->|/velocity_controller/commands<br/>(4 顆馬達推力陣列)| MB
+    subgraph 底層飛控內環 (ArduPilot Core C++ 200Hz)
+        FC[ardupilot_drone_core<br/>AC_AttitudeControl + AP_MotorsMatrix] -->|/velocity_controller/commands<br/>(4 顆馬達推力陣列)| MB
+    end
+
+    subgraph 外部飛控橋接層 (MAVLink / SITL / Pixhawk)
+        MP -.->|MAVLink v2| MAV[ardupilot_drone_core<br/>ardupilot_mavlink_bridge]
     end
 
     subgraph 物理驅動橋接層
@@ -22,7 +26,7 @@ graph TD
 
     subgraph Gazebo 物理模擬環境 (Gazebo Harmonic + DART)
         PB -->|gz.msgs.Double| TH[gz-sim-thruster-system<br/>4 軸獨立推進器]
-        TH --> QUAD[四軸無人機模型<br/>X 配置, 1.2 kg]
+        TH --> QUAD[四軸無人機模型<br/>X 配置, 0.70 kg]
         QUAD --> ODOM_PUB[gz-sim-odometry-publisher-system]
     end
 
@@ -37,9 +41,10 @@ graph TD
 
 | 套件名稱 | 語言 | 描述 |
 | :--- | :--- | :--- |
-| **`drone_description`** | Xacro / Python | 定義四軸無人機 URDF 物理模型、4 軸螺旋槳 Revolute 轉軸、Gazebo Thruster 外掛與 Odometry 反饋，並提供主模擬啟動腳本 `sim.launch.py`。 |
-| **`native_drone_core`** | C++ (rclcpp) | 運行於 100Hz 的原生姿態穩定控制器，接收目標姿態與 `/odom` 反饋，執行 PD 姿態修正混控矩陣，精準解算 4 顆馬達獨立推力。 |
-| **`drone_mission_planner`** | Python | 包含導航大腦 `mission_planner`（閉環高度 PID 爬升與 2.0m 定高懸停）及 `motor_bridge`（將馬達陣列橋接至 Gazebo 獨立頻道）。 |
+| **`ardupilot_drone_core`** | C++ / Python | **【預設主飛控】** 實作 ArduPilot (`ArduCopter`) 標準工業級雙閉環串級控制器 `AC_AttitudeControl_Multi`（平方根比例外環 `sqrt_controller` + 200Hz 角速度內環 `AC_PID` 含 PT1 微分濾波與抗積分飽和）與 `AP_MotorsMatrix`（Roll/Pitch 姿態優先於 Yaw 之動態解飽和混控），並附帶 `ardupilot_mavlink_bridge` 支援直接連線外部 ArduPilot SITL 或實體 Pixhawk 飛控板。 |
+| **`drone_description`** | Xacro / Python | 定義四軸無人機 URDF 物理模型、4 軸螺旋槳 Revolute 轉軸、Gazebo Thruster 外掛與 Odometry 反饋，並提供主模擬啟動腳本 `sim.launch.py`（支援 `flight_stack:=ardupilot` 與 `native` 切換）。 |
+| **`drone_mission_planner`** | Python | 包含導航大腦 `mission_planner`（世界系速度解耦、6 方位空間感知防撞、自主巡航與一鍵返航 RTH）及 `motor_bridge`。 |
+| **`native_drone_core`** | C++ (rclcpp) | 初版 100Hz 原生 PD 姿態穩定控制器（作為對照基準保留，可透過 `flight_stack:=native` 切換）。 |
 | **`drone_dashboard`** | Python / Qt | 提供無人機飛行狀態監控介面。 |
 
 ---

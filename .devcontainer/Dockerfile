@@ -4,6 +4,7 @@ FROM osrf/ros:jazzy-desktop-full
 # 更新套件庫並安裝開發所需的基礎工具與 OpenGL 檢查套件
 RUN apt-get update && apt-get install -y \
     python3-pip \
+    python3-pymavlink \
     nano \
     mesa-utils \
     iproute2 \

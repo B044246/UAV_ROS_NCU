@@ -63,12 +63,33 @@ def launch_setup(context, *args, **kwargs):
         output='screen'
     )
 
-    # 底層 C++ 姿態控制器 (native_flight_controller)
-    controller_node = Node(
-        package='native_drone_core',
-        executable='flight_controller_node',
+    flight_stack = LaunchConfiguration('flight_stack').perform(context).lower()
+
+    # 底層飛控選擇：預設採用 ArduPilot (ArduCopter AC_AttitudeControl + AP_MotorsMatrix) 200Hz 串級控制器
+    if flight_stack == 'native':
+        controller_node = Node(
+            package='native_drone_core',
+            executable='flight_controller_node',
+            output='screen',
+            condition=IfCondition(LaunchConfiguration('launch_controller'))
+        )
+    else:
+        ardupilot_pkg_path = get_package_share_directory('ardupilot_drone_core')
+        ardupilot_params = os.path.join(ardupilot_pkg_path, 'config', 'arducopter_params.yaml')
+        controller_node = Node(
+            package='ardupilot_drone_core',
+            executable='ardupilot_flight_controller_node',
+            parameters=[ardupilot_params],
+            output='screen',
+            condition=IfCondition(LaunchConfiguration('launch_controller'))
+        )
+
+    # 外部 ArduPilot SITL / Pixhawk MAVLink 雙向通訊橋接節點 (可選)
+    mavlink_bridge_node = Node(
+        package='ardupilot_drone_core',
+        executable='ardupilot_mavlink_bridge.py',
         output='screen',
-        condition=IfCondition(LaunchConfiguration('launch_controller'))
+        condition=IfCondition(LaunchConfiguration('launch_mavlink_bridge'))
     )
 
     # 馬達訊號橋接節點 (將 /velocity_controller/commands 轉為 4 顆馬達獨立推力)
@@ -101,6 +122,7 @@ def launch_setup(context, *args, **kwargs):
         spawn_entity,
         bridge,
         controller_node,
+        mavlink_bridge_node,
         motor_bridge_node,
         mission_planner_node,
         dashboard_node
@@ -115,9 +137,19 @@ def generate_launch_description():
             description='Whether to run Gazebo in headless mode without GUI'
         ),
         DeclareLaunchArgument(
+            'flight_stack',
+            default_value='ardupilot',
+            description='Flight control stack to use: ardupilot (AC_AttitudeControl + AP_MotorsMatrix) or native'
+        ),
+        DeclareLaunchArgument(
             'launch_controller',
             default_value='true',
-            description='Whether to launch the C++ native flight controller node'
+            description='Whether to launch the C++ flight controller node'
+        ),
+        DeclareLaunchArgument(
+            'launch_mavlink_bridge',
+            default_value='false',
+            description='Whether to launch the external ArduPilot SITL / Pixhawk MAVLink bridge'
         ),
         DeclareLaunchArgument(
             'launch_motor_bridge',
