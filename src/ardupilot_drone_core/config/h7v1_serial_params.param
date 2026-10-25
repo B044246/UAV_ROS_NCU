@@ -1,0 +1,41 @@
+# ==============================================================================
+# 翔大 H7V1 飛控板 (ArduCopter 4.4+) MAVLink 與機載電腦 (ROS 2) 參數配置檔
+# 專案：UAV_ROS_NCU (國立中央大學無人機專題)
+# 使用方式：在 Mission Planner 或 QGroundControl 的「全部參數清單」中點擊 [載入/Load] 寫入飛控
+# ==============================================================================
+
+# 1. 串口協定與鮑率配置 (Serial Ports Configuration)
+# TELEM1 (SERIAL1): 主要機載電腦 (Companion Computer) 串口，使用 MAVLink 2 高速傳輸
+SERIAL1_PROTOCOL,2
+SERIAL1_BAUD,921
+
+# USB 埠 (SERIAL0): Type-C 直連虛擬串口，使用 MAVLink 2
+SERIAL0_PROTOCOL,2
+SERIAL0_BAUD,115
+
+# TELEM2 (SERIAL2): 備用數傳電台或備用串口
+SERIAL2_PROTOCOL,2
+SERIAL2_BAUD,921
+
+# 2. 資料串流頻率配置 (Stream Rates in Hz)
+# SR1 對應 SERIAL1 (TELEM1) 廣播頻率
+SR1_EXTRA1,50
+SR1_EXTRA2,20
+SR1_POSITION,50
+SR1_RAW_SENS,20
+SR1_EXT_STAT,10
+SR1_RC_CHAN,20
+
+# SR0 對應 SERIAL0 (USB 埠) 廣播頻率
+SR0_EXTRA1,50
+SR0_EXTRA2,20
+SR0_POSITION,50
+SR0_RAW_SENS,20
+SR0_EXT_STAT,10
+SR0_RC_CHAN,20
+
+# 3. 安全與導航基本參數 (Safety & Guided Navigation)
+# 啟用 GUIDED 模式下的機體座標系 (Body Frame) 控制支援
+FS_THR_ENABLE,1
+FS_GCS_ENABLE,1
+DISARM_DELAY,5

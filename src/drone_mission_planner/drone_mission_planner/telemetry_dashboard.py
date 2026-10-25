@@ -2,8 +2,9 @@
 import rclpy
 from rclpy.node import Node
 from nav_msgs.msg import Odometry
-from std_msgs.msg import Float64MultiArray
+from std_msgs.msg import Float64MultiArray, String
 from geometry_msgs.msg import Twist
+from sensor_msgs.msg import BatteryState
 import math
 import time
 import os
@@ -32,6 +33,19 @@ class TelemetryDashboard(Node):
         # 訂閱空間感測器發布的 6 方位障礙/邊界距離
         self.sensor_sub = self.create_subscription(
             Float64MultiArray, '/drone/spatial_sensors', self.sensor_callback, 10)
+
+        # 訂閱真實飛控電量狀態與飛行模式 (支援 翔大 H7V1 / MAVLink Bridge)
+        self.battery_sub = self.create_subscription(
+            BatteryState, '/battery_state', self.battery_callback, 10)
+        self.mode_sub = self.create_subscription(
+            String, '/flight_mode', self.mode_callback, 10)
+
+        # 電量與模式狀態變數
+        self.has_battery = False
+        self.battery_voltage = 0.0
+        self.battery_current = 0.0
+        self.battery_percentage = 1.0
+        self.flight_mode_str = "STANDBY"
 
         # 狀態變數
         self.spatial_distances = [2.0, 2.0, 2.0, 2.0, 0.8, 2.0]
@@ -73,6 +87,15 @@ class TelemetryDashboard(Node):
         # 更新頻率計時器 (10Hz 刷新終端儀表板)
         self.timer = self.create_timer(0.1, self.render_dashboard)
         self.freq_timer = self.create_timer(1.0, self.update_freq)
+
+    def battery_callback(self, msg: BatteryState):
+        self.has_battery = True
+        self.battery_voltage = msg.voltage
+        self.battery_current = msg.current
+        self.battery_percentage = msg.percentage
+
+    def mode_callback(self, msg: String):
+        self.flight_mode_str = msg.data
 
     def odom_callback(self, msg: Odometry):
         pos = msg.pose.pose.position
@@ -173,6 +196,8 @@ class TelemetryDashboard(Node):
         dist_home = math.hypot(self.x - self.home_x, self.y - self.home_y)
         if not self.has_odom:
             flight_state = "DISCONNECTED"
+        elif self.flight_mode_str not in ["STANDBY", "UNKNOWN"]:
+            flight_state = f"{self.flight_mode_str} (H7V1 實體模式)"
         elif self.z < 0.15:
             flight_state = "ON GROUND / STANDBY"
         elif self.is_rth:
@@ -187,6 +212,14 @@ class TelemetryDashboard(Node):
             flight_state = "MANEUVERING"
 
         output.append(f" 📡 系統狀態: {status_color}{flight_state}\033[0m  |  Odom 頻率: \033[1;33m{int(self.odom_freq):3d} Hz\033[0m  |  總重: 0.70 kg (6.86 N)")
+        
+        # 若有實體電池資料，顯示即時電量儀表
+        if self.has_battery:
+            bat_pct = max(0.0, min(100.0, self.battery_percentage * 100.0 if self.battery_percentage <= 1.0 else self.battery_percentage))
+            bat_bar = self.progress_bar(bat_pct, max_val=100.0, length=16)
+            bat_color = "\033[1;32m" if bat_pct > 25.0 else "\033[1;31m"
+            output.append(f" 🔋 實體電池: {bat_color}{self.battery_voltage:5.2f} V\033[0m ({self.battery_current:4.1f} A) {bat_bar}  |  模式: \033[1;35m{self.flight_mode_str}\033[0m")
+
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
 
         # 1. 空間位置與高度狀態
@@ -213,8 +246,8 @@ class TelemetryDashboard(Node):
         output.append(f"  航向 (Yaw)   : \033[1;36m{self.yaw:+6.2f}°\033[0m (偏航率: {self.yaw_rate:+5.1f}°/s)")
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
 
-        # 3. 馬達推力、轉速與油門百分比 (Motor Telemetry)
-        output.append("\033[1;33m[3. 各軸馬達輸出與動力遙測 (Motor Dynamics)]\033[0m")
+        # 4. 馬達推力、轉速與油門百分比 (Motor Telemetry)
+        output.append("\033[1;33m[4. 各軸馬達輸出與動力遙測 (Motor Dynamics)]\033[0m")
         motor_names = [
             ("M0 [前左 FL]", self.motor_thrusts[0]),
             ("M1 [後左 RL]", self.motor_thrusts[1]),
