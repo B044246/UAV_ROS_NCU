@@ -288,9 +288,9 @@ def run_daily_pipeline(dry_run=False):
 
     # 5. Git 提交 (非 Dry-run 時)
     if not dry_run:
-        run_command(f'git add docs/autodev_logs/{today_str}.md docs/theory_masterclass/ AUTODEV_BACKLOG.md')
+        run_command('git add docs/ scripts/')
         run_command(f'git commit -m "chore(autodev): update daily log and masterclass theory link for {today_str}"')
-        log("日誌與講義已安全提交至隔離分支", "SUCCESS")
+        log("日誌與講義已安全提交至分支", "SUCCESS")
         
     # 6. Windows 桌面通知
     send_windows_notification(
