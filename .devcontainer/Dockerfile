@@ -4,11 +4,11 @@ FROM osrf/ros:jazzy-desktop-full
 # 更新套件庫並安裝開發所需的基礎工具與 OpenGL 檢查套件
 RUN apt-get update && apt-get install -y \
     python3-pip \
-    python3-pymavlink \
     nano \
     mesa-utils \
     iproute2 \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir --break-system-packages pymavlink
 
 # 自動載入 ROS 2 環境變數
 RUN echo "source /opt/ros/jazzy/setup.bash" >> /root/.bashrc \

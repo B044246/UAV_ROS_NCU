@@ -1,29 +1,31 @@
 #!/usr/bin/env python3
 """
-ArduPilot MAVLink / SITL / 翔大 H7V1 實體飛控板雙向通訊橋接節點 (ardupilot_mavlink_bridge)
+ArduPilot MAVLink / SITL / ArkLab HJ743 (STM32H743) & 翔大 H7V1 實體飛控板雙向通訊橋接節點 (ardupilot_mavlink_bridge)
 
 功能說明：
-1. 支援連接實體 翔大 H7V1 (預設 /dev/ttyACM0:921600 或 /dev/ttyUSB0) 或 SITL 模擬 (udp:127.0.0.1:14550)。
+1. 支援連接實體 ArkLab HJ743 / 翔大 H7V1 (預設 /dev/ttyACM0:921600 或 /dev/ttyTHS1) 或 SITL 模擬 (udp:127.0.0.1:14550)。
 2. 主動請求高頻資料串流 (Stream Rate: 姿態 50Hz, 位置 50Hz, 電量與狀態 10Hz)。
 3. 座標系自動轉換：將 ROS 2 標準 ENU (東-北-天) 座標與 ArduPilot 標準 NED (北-東-地) 座標雙向無縫轉換。
-4. 接收上層 `/teleop_cmd`、`/cmd_attitude`、`/ardupilot/cmd_mode`、`/ardupilot/cmd_arm` 指令，映射為標準 MAVLink 協定：
-   - GUIDED / LOITER / RTL / STABILIZE 模式切換 (SET_MODE)
-   - 自動解鎖與起飛 (MAV_CMD_COMPONENT_ARM_DISARM / MAV_CMD_NAV_TAKEOFF)
-   - 速度與位置導航 (SET_POSITION_TARGET_LOCAL_NED)
-   - 姿態與推力控制 (SET_ATTITUDE_TARGET)
-   - 一鍵返航模式 (RTL - Return-To-Launch)
+4. 支援雙軌控制指令接收：
+   - `/cmd_vel` (World ENU 3D 速度導航) -> `SET_POSITION_TARGET_LOCAL_NED` (MAV_FRAME_LOCAL_NED)
+   - `/teleop_cmd` (Body 機體速度與模式控制) -> `SET_POSITION_TARGET_LOCAL_NED` (MAV_FRAME_BODY_OFFSET_NED)
+   - `/cmd_attitude` (姿態與牛頓推力控制) -> `SET_ATTITUDE_TARGET` (內建動態懸停油門標定與電池壓降補償)
+   - `/ardupilot/cmd_mode`、`/ardupilot/cmd_arm` -> GUIDED / LOITER / RTL / LAND 模式切換與安全解鎖
 5. 接收 ArduPilot EKF3 狀態估測，發布為 ROS 2 標準話題：
    - `/odom` (50Hz nav_msgs/Odometry)
    - `/battery_state` (sensor_msgs/BatteryState)
    - `/flight_mode` (std_msgs/String)
+   - `/ardupilot/armed_state` (std_msgs/Bool)
    - `/ardupilot/status` (std_msgs/String)
 6. 內建連線心跳看門狗 (Watchdog) 與斷線保護。
 """
 
 import math
+import os
 import time
 import rclpy
 from rclpy.node import Node
+from rcl_interfaces.msg import SetParametersResult
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import BatteryState
@@ -66,34 +68,53 @@ class ArduPilotMavlinkBridge(Node):
         self.declare_parameter('stream_rate_attitude', 50)
         self.declare_parameter('stream_rate_position', 50)
         self.declare_parameter('stream_rate_extra', 10)
+        # 控制通道仲裁模式：'velocity' (預設，使用 /cmd_vel GUIDED 速度閉環)、'attitude' (使用 /cmd_attitude 姿態油門)、'auto'
+        self.declare_parameter('control_mode', 'velocity')
 
-        self.port = self.get_parameter('port').value
+        # 動態推力標定與電池電壓補償參數 (消除硬編碼 13.72N 風險)
+        self.declare_parameter('hover_thrust_n', 6.86)
+        self.declare_parameter('hover_thrust_ratio', 0.45)
+        self.declare_parameter('max_total_thrust_n', 16.0)
+        self.declare_parameter('battery_comp_enabled', True)
+        self.declare_parameter('nominal_voltage', 16.0)
+
+        self.port = str(self.get_parameter('port').value).strip()
         self.baud = int(self.get_parameter('baud').value)
-        fcu_url_param = self.get_parameter('fcu_url').value
+        fcu_url_param = str(self.get_parameter('fcu_url').value).strip()
         self.odom_topic = self.get_parameter('odom_topic').value
         self.takeoff_alt = float(self.get_parameter('takeoff_altitude').value)
         self.auto_arm = bool(self.get_parameter('auto_arm_and_takeoff').value)
         self.rate_att = int(self.get_parameter('stream_rate_attitude').value)
         self.rate_pos = int(self.get_parameter('stream_rate_position').value)
         self.rate_ext = int(self.get_parameter('stream_rate_extra').value)
+        self.control_mode = str(self.get_parameter('control_mode').value).strip().lower()
 
-        # 自動決定連線 URL
-        if fcu_url_param and len(fcu_url_param.strip()) > 0:
-            self.fcu_url = fcu_url_param.strip()
-        else:
-            # 若為實體串口，組裝成串口路徑與鮑率
-            self.fcu_url = f"{self.port}:{self.baud}"
+        self.hover_thrust_n = float(self.get_parameter('hover_thrust_n').value)
+        self.hover_thrust_ratio = float(self.get_parameter('hover_thrust_ratio').value)
+        self.max_total_thrust_n = float(self.get_parameter('max_total_thrust_n').value)
+        self.battery_comp_enabled = bool(self.get_parameter('battery_comp_enabled').value)
+        self.nominal_voltage = float(self.get_parameter('nominal_voltage').value)
+
+        # 解析實體串口與網路連線 URI (注意：pymavlink 對實體串口必須傳入純裝置路徑如 /dev/ttyACM0 與 baud，不可加 :921600 否則會被誤判為 UDP host:port)
+        self.device_or_url, self.baud, self.is_serial, self.fcu_url = self._resolve_endpoint(
+            self.port, self.baud, fcu_url_param
+        )
+
+        self.add_on_set_parameters_callback(self._on_parameter_change)
 
         # ROS 2 發布者
         self.odom_pub = self.create_publisher(Odometry, self.odom_topic, 10)
         self.sitl_odom_pub = self.create_publisher(Odometry, '/ardupilot/sitl_odom', 10)
         self.battery_pub = self.create_publisher(BatteryState, '/battery_state', 10)
         self.mode_pub = self.create_publisher(String, '/flight_mode', 10)
+        self.armed_pub = self.create_publisher(Bool, '/ardupilot/armed_state', 10)
         self.status_pub = self.create_publisher(String, '/ardupilot/status', 10)
 
         # ROS 2 訂閱者
         self.teleop_sub = self.create_subscription(
             Twist, '/teleop_cmd', self.teleop_callback, 10)
+        self.cmd_vel_sub = self.create_subscription(
+            Twist, '/cmd_vel', self.cmd_vel_callback, 10)
         self.att_sub = self.create_subscription(
             Twist, '/cmd_attitude', self.attitude_callback, 10)
         self.mode_sub = self.create_subscription(
@@ -107,6 +128,9 @@ class ArduPilotMavlinkBridge(Node):
         self.is_armed = False
         self.current_mode = "UNKNOWN"
         self.last_heartbeat_time = 0.0
+        self.last_cmd_vel_time = 0.0
+        self.battery_voltage = 0.0
+        self._waiting_serial_logged = False
 
         # EKF3 狀態緩存 (ENU 座標系)
         self.enu_x = 0.0
@@ -137,17 +161,63 @@ class ArduPilotMavlinkBridge(Node):
         # 1Hz (1s) 連線狀態看門狗定時器
         self.watchdog_timer = self.create_timer(1.0, self.connection_watchdog)
 
+    @staticmethod
+    def _resolve_endpoint(port: str, baud: int, fcu_url_param: str):
+        """
+        解析連線目標，區分實體串口 (/dev/tty* 或 COM*) 與網路位址 (udp:/tcp:)，
+        避免 pymavlink 將 `/dev/ttyACM0:921600` 誤判為網路 `host:port` 拋出 DNS 錯誤。
+        """
+        target = fcu_url_param if fcu_url_param else port
+        is_serial = target.startswith('/') or target.upper().startswith('COM')
+        if is_serial:
+            if ':' in target:
+                dev_part, baud_part = target.rsplit(':', 1)
+                if baud_part.isdigit():
+                    baud = int(baud_part)
+                target = dev_part
+            return target, baud, True, f"{target}:{baud}"
+        return target, baud, False, target
+
+    def _on_parameter_change(self, params):
+        for param in params:
+            if param.name == 'control_mode':
+                self.control_mode = str(param.value).strip().lower()
+            elif param.name == 'hover_thrust_n':
+                self.hover_thrust_n = float(param.value)
+            elif param.name == 'hover_thrust_ratio':
+                self.hover_thrust_ratio = float(param.value)
+            elif param.name == 'max_total_thrust_n':
+                self.max_total_thrust_n = float(param.value)
+            elif param.name == 'battery_comp_enabled':
+                self.battery_comp_enabled = bool(param.value)
+            elif param.name == 'nominal_voltage':
+                self.nominal_voltage = float(param.value)
+        return SetParametersResult(successful=True, reason="MAVLink bridge parameters updated")
+
     def connect_mavlink(self):
-        """建立 MAVLink 連線 (支援實體串口 /dev/ttyACM0 與 UDP 連線)"""
+        """建立 MAVLink 連線 (支援實體串口 /dev/ttyACM0 熱插拔待命與 UDP/TCP 連線)"""
+        if self.is_serial and not os.path.exists(self.device_or_url):
+            if not self._waiting_serial_logged:
+                self.get_logger().info(
+                    f"⏳ 實體串口 {self.device_or_url} (@ {self.baud} bps) 尚未插入，處於離線熱插拔監聽模式..."
+                )
+                self._waiting_serial_logged = True
+            self.mav_conn = None
+            return
+
         try:
-            self.get_logger().info(f"🔗 正在連接 翔大 H7V1 / ArduPilot 飛控 ({self.fcu_url})...")
-            self.mav_conn = mavutil.mavlink_connection(self.fcu_url, baud=self.baud, autoreconnect=True)
+            self._waiting_serial_logged = False
+            self.get_logger().info(
+                f"🔗 正在連接 ArkLab HJ743 / ArduPilot 飛控 ({self.fcu_url} | 模式: {self.control_mode})..."
+            )
+            self.mav_conn = mavutil.mavlink_connection(self.device_or_url, baud=self.baud, autoreconnect=True)
             self.get_logger().info("⏳ 等待 ArduPilot MAVLink Heartbeat 心跳包中...")
         except Exception as e:
+            self.mav_conn = None
             self.get_logger().error(f"❌ MAVLink 連線初始化失敗: {e}")
 
     def request_message_streams(self):
-        """向 H7V1 請求定頻資料串流 (Stream Rates)，確保上位機即時取得姿態與狀態"""
+        """向 HJ743 請求定頻資料串流 (Stream Rates)，確保上位機即時取得姿態與狀態"""
         if self.mav_conn is None:
             return
 
@@ -186,7 +256,11 @@ class ArduPilotMavlinkBridge(Node):
             self.get_logger().warn(f"⚠️ 請求 MAVLink 資料串流時發生異常: {e}")
 
     def connection_watchdog(self):
-        """監控心跳逾時與連線健康度"""
+        """監控心跳逾時、連線健康度與實體串口熱插拔自動重連"""
+        if self.mav_conn is None:
+            self.connect_mavlink()
+            return
+
         if not self.connected:
             return
 
@@ -261,14 +335,86 @@ class ArduPilotMavlinkBridge(Node):
         self.is_armed = True
         self.get_logger().info(f"🚀 已發送 GUIDED 解鎖與起飛至 {altitude:.1f}m 指令！")
 
-    def teleop_callback(self, msg: Twist):
-        """將鍵盤遙控或高層速度指令轉為 MAVLink SET_POSITION_TARGET_LOCAL_NED"""
+    def compute_normalized_thrust(self, thrust_newtons: float) -> float:
+        """
+        將期望總推力 (Newtons) 轉為歸一化油門 [0.0 ~ 1.0]：
+        1. 分段線性錨定：將 hover_thrust_n (預設 6.86N) 精準映射至 hover_thrust_ratio (預設 0.45)。
+        2. 電池壓降動態補償：當電池電壓隨飛行時間下降時，自動微調油門補償推力衰減。
+        """
+        f_des = max(0.0, float(thrust_newtons))
+        if f_des <= 0.01:
+            return 0.0
+
+        f_hover = max(0.5, self.hover_thrust_n)
+        u_hover = max(0.15, min(0.80, self.hover_thrust_ratio))
+        f_max = max(f_hover + 1.0, self.max_total_thrust_n)
+
+        if f_des <= f_hover:
+            u_norm = u_hover * (f_des / f_hover)
+        else:
+            u_norm = u_hover + (1.0 - u_hover) * ((f_des - f_hover) / (f_max - f_hover))
+
+        # 電池壓降補償 (Battery Voltage Droop Compensation)
+        if self.battery_comp_enabled and 9.0 <= self.battery_voltage <= 26.0 and self.nominal_voltage > 9.0:
+            v_comp = max(0.85, min(1.25, self.nominal_voltage / self.battery_voltage))
+            u_norm *= v_comp
+
+        return max(0.0, min(1.0, u_norm))
+
+    def cmd_vel_callback(self, msg: Twist):
+        """
+        將上層發布之世界座標系速度 `/cmd_vel` (World ENU: vx=East, vy=North, vz=Up)
+        轉為 MAVLink `SET_POSITION_TARGET_LOCAL_NED` (Local NED: vn=North, ve=East, vd=Down)
+        供 ArkLab HJ743 內部 400Hz EKF3 與高度/速度控制器直接閉環追蹤。
+        """
+        self.last_cmd_vel_time = time.monotonic()
+        if self.control_mode == 'attitude':
+            return
         if not self.connected or self.mav_conn is None:
             return
 
-        # 檢查一鍵返航 (RTH -> ArduPilot 原生 RTL 模式)
+        vn_north = float(msg.linear.y)
+        ve_east = float(msg.linear.x)
+        vd_down = float(-msg.linear.z)
+        yaw_rate_ned = float(-msg.angular.z)
+
+        type_mask = (
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_X_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_Y_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_Z_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_AX_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_AY_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_AZ_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_YAW_IGNORE
+        )
+
+        self.mav_conn.mav.set_position_target_local_ned_send(
+            0,
+            self.mav_conn.target_system,
+            self.mav_conn.target_component,
+            mavutil.mavlink.MAV_FRAME_LOCAL_NED,
+            type_mask,
+            0.0, 0.0, 0.0,
+            vn_north, ve_east, vd_down,
+            0.0, 0.0, 0.0,
+            0.0, yaw_rate_ned
+        )
+
+    def teleop_callback(self, msg: Twist):
+        """將鍵盤遙控或高層機體速度指令轉為 MAVLink SET_POSITION_TARGET_LOCAL_NED"""
+        if not self.connected or self.mav_conn is None:
+            return
+
+        # 檢查一鍵返航 (RTH -> ArduPilot 原生 RTL 模式) 或降落 (LAND)
         if msg.angular.y > 1.5:
             self.set_arducopter_mode('RTL')
+            return
+        elif msg.angular.y < -1.5:
+            self.set_arducopter_mode('LAND')
+            return
+
+        # 若上層 mission_planner 正在以 50Hz 發送世界系 /cmd_vel，避免重複發送衝突的機體系速度封包
+        if (time.monotonic() - self.last_cmd_vel_time) < 0.5:
             return
 
         # ENU 機體速度轉 NED 機體速度 (Forward, Right, Down)
@@ -300,7 +446,15 @@ class ArduPilotMavlinkBridge(Node):
         )
 
     def attitude_callback(self, msg: Twist):
-        """將 `/cmd_attitude` 轉為 MAVLink SET_ATTITUDE_TARGET 封包"""
+        """
+        將 `/cmd_attitude` 轉為 MAVLink SET_ATTITUDE_TARGET 封包。
+        僅當 control_mode == 'attitude' (或 'auto' 且無 /cmd_vel 訊號) 時發送，
+        避免與 GUIDED 速度模式封包 (`SET_POSITION_TARGET_LOCAL_NED`) 產生 50Hz 子模式互搶。
+        """
+        if self.control_mode == 'velocity':
+            return
+        if self.control_mode == 'auto' and (time.monotonic() - self.last_cmd_vel_time) < 0.5:
+            return
         if not self.connected or self.mav_conn is None:
             return
 
@@ -308,8 +462,9 @@ class ArduPilotMavlinkBridge(Node):
         roll_ned = float(msg.angular.x)
         pitch_ned = float(-msg.angular.y)
         yaw_rate_ned = float(-msg.angular.z)
-        # 歸一化油門 [0.0 ~ 1.0] (以 6.86N 對應 0.5 懸停油門)
-        thrust_norm = max(0.0, min(1.0, float(msg.linear.z) / (6.86 * 2.0)))
+
+        # 透過動態懸停推力標定與壓降補償計算歸一化油門 [0.0 ~ 1.0]
+        thrust_norm = self.compute_normalized_thrust(float(msg.linear.z))
 
         w, x, y, z = euler_to_quaternion(roll_ned, pitch_ned, 0.0)
         self.mav_conn.mav.set_attitude_target_send(
@@ -355,10 +510,14 @@ class ArduPilotMavlinkBridge(Node):
                     self.current_mode = new_mode
                     self.get_logger().info(f"✈️ 飛控模式變更為: {self.current_mode}")
 
-                # 發布模式與狀態話題
+                # 發布模式、解鎖與狀態話題
                 mode_msg = String()
                 mode_msg.data = self.current_mode
                 self.mode_pub.publish(mode_msg)
+
+                armed_msg = Bool()
+                armed_msg.data = self.is_armed
+                self.armed_pub.publish(armed_msg)
 
                 status_msg = String()
                 status_msg.data = f"CONNECTED|MODE:{self.current_mode}|ARMED:{self.is_armed}"
@@ -367,7 +526,7 @@ class ArduPilotMavlinkBridge(Node):
                 # 首次連線成功時觸發設定
                 if not was_connected:
                     self.get_logger().info(
-                        f"✅ 已成功連線至 翔大 H7V1 / ArduPilot！(System ID: {self.mav_conn.target_system})"
+                        f"✅ 已成功連線至 ArkLab HJ743 / ArduPilot！(System ID: {self.mav_conn.target_system})"
                     )
                     self.request_message_streams()
                     if self.auto_arm:
@@ -399,6 +558,7 @@ class ArduPilotMavlinkBridge(Node):
                 bat.current = float(msg.current_battery) / 100.0 if msg.current_battery != -1 else 0.0
                 bat.percentage = float(msg.battery_remaining) / 100.0 if msg.battery_remaining != -1 else 1.0
                 bat.present = True
+                self.battery_voltage = bat.voltage
                 self.battery_pub.publish(bat)
 
     def publish_odom(self):

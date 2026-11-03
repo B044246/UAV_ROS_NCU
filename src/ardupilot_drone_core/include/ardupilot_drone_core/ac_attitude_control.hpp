@@ -44,47 +44,81 @@ inline double sqrt_controller(double error, double p, double second_ord_lim, dou
 }
 
 /**
- * @brief ArduPilot AC_PID 角速度內環控制器 (含 D-term PT1 低通濾波與抗積分飽和)
+ * @brief ArduPilot AC_PID 角速度內環控制器 (含 E-term / D-term PT1 低通濾波、前饋 FF 與雙向抗積分飽和)
  */
 class AC_PID {
 public:
-    AC_PID(double kp = 0.45, double ki = 0.15, double kd = 0.015, double imax = 0.4, double fltd_hz = 20.0)
-        : kp_(kp), ki_(ki), kd_(kd), imax_(imax), fltd_hz_(fltd_hz) {}
+    AC_PID(
+        double kp = 0.45,
+        double ki = 0.15,
+        double kd = 0.015,
+        double imax = 0.4,
+        double fltd_hz = 20.0,
+        double flte_hz = 0.0,
+        double ff = 0.0)
+        : kp_(kp), ki_(ki), kd_(kd), imax_(imax), fltd_hz_(fltd_hz), flte_hz_(flte_hz), ff_(ff) {}
 
-    void set_gains(double kp, double ki, double kd, double imax, double fltd_hz) {
+    void set_gains(
+        double kp,
+        double ki,
+        double kd,
+        double imax,
+        double fltd_hz = 20.0,
+        double flte_hz = 0.0,
+        double ff = 0.0)
+    {
         kp_ = kp;
         ki_ = ki;
         kd_ = kd;
         imax_ = imax;
         fltd_hz_ = fltd_hz;
+        flte_hz_ = flte_hz;
+        ff_ = ff;
     }
 
     void reset() {
         integrator_ = 0.0;
+        error_filtered_ = 0.0;
         derivative_filtered_ = 0.0;
         prev_measurement_ = 0.0;
         initialized_ = false;
     }
 
+    double get_integrator() const { return integrator_; }
+    double get_error() const { return error_filtered_; }
+    double get_derivative() const { return derivative_filtered_; }
+
     /**
-     * @brief 計算角速度內環 PID 輸出 (Derivative on Measurement 避免目標階躍微分衝擊)
+     * @brief 計算角速度內環 PID 輸出 (支援 FLTE 誤差低通濾波 + Derivative on Measurement 避免目標階躍微分衝擊)
      */
     double update_all(double target_rate, double measured_rate, double dt, bool limit_integrator = false) {
         if (dt <= 0.0 || dt > 0.5) {
             return 0.0;
         }
 
-        double error = target_rate - measured_rate;
+        double raw_error = target_rate - measured_rate;
 
-        // 1. P 項 (比例項)
-        double p_out = kp_ * error;
+        // 0. 誤差項 PT1 低通濾波器 (FLTE，特別針對 Yaw 軸抑制高頻偏航抖動)
+        if (!initialized_) {
+            error_filtered_ = raw_error;
+        } else if (flte_hz_ > 0.0) {
+            double rc_e = 1.0 / (2.0 * M_PI * std::max(0.5, flte_hz_));
+            double alpha_e = dt / (rc_e + dt);
+            error_filtered_ += alpha_e * (raw_error - error_filtered_);
+        } else {
+            error_filtered_ = raw_error;
+        }
 
-        // 2. I 項 (積分項 + 雙向條件抗飽和 Clamping)
+        // 1. P 項 (比例項) 與 FF 項 (前饋項)
+        double p_out = kp_ * error_filtered_;
+        double ff_out = ff_ * target_rate;
+
+        // 2. I 項 (積分項 + 雙向條件抗飽和 Conditional Clamping)
         if (ki_ > 0.0) {
-            bool block_pos = limit_integrator && (error > 0.0) && (integrator_ > 0.0);
-            bool block_neg = limit_integrator && (error < 0.0) && (integrator_ < 0.0);
+            bool block_pos = limit_integrator && (error_filtered_ > 0.0) && (integrator_ >= 0.0);
+            bool block_neg = limit_integrator && (error_filtered_ < 0.0) && (integrator_ <= 0.0);
             if (!block_pos && !block_neg) {
-                integrator_ += ki_ * error * dt;
+                integrator_ += ki_ * error_filtered_ * dt;
                 integrator_ = std::clamp(integrator_, -imax_, imax_);
             }
         } else {
@@ -93,24 +127,25 @@ public:
 
         // 3. D 項 (對實際測量角速度取負微分，並通過 PT1 一階低通濾波器 FLTD)
         double d_out = 0.0;
-        if (kd_ > 0.0) {
-            if (!initialized_) {
-                prev_measurement_ = measured_rate;
-                derivative_filtered_ = 0.0;
-                initialized_ = true;
-            } else {
-                double raw_deriv = -(measured_rate - prev_measurement_) / dt;
-                prev_measurement_ = measured_rate;
+        if (!initialized_) {
+            prev_measurement_ = measured_rate;
+            derivative_filtered_ = 0.0;
+            initialized_ = true;
+        } else if (kd_ > 0.0) {
+            double raw_deriv = -(measured_rate - prev_measurement_) / dt;
+            prev_measurement_ = measured_rate;
 
-                // PT1 低通濾波器: alpha = dt / (RC + dt), RC = 1 / (2 * pi * f_cut)
-                double rc = 1.0 / (2.0 * M_PI * std::max(1.0, fltd_hz_));
-                double alpha = dt / (rc + dt);
-                derivative_filtered_ += alpha * (raw_deriv - derivative_filtered_);
-                d_out = kd_ * derivative_filtered_;
-            }
+            // PT1 低通濾波器: alpha = dt / (RC + dt), RC = 1 / (2 * pi * f_cut)
+            double rc = 1.0 / (2.0 * M_PI * std::max(1.0, fltd_hz_));
+            double alpha = dt / (rc + dt);
+            derivative_filtered_ += alpha * (raw_deriv - derivative_filtered_);
+            d_out = kd_ * derivative_filtered_;
+        } else {
+            prev_measurement_ = measured_rate;
+            derivative_filtered_ = 0.0;
         }
 
-        return p_out + integrator_ + d_out;
+        return p_out + integrator_ + d_out + ff_out;
     }
 
 private:
@@ -119,8 +154,11 @@ private:
     double kd_;
     double imax_;
     double fltd_hz_;
+    double flte_hz_;
+    double ff_;
 
     double integrator_ = 0.0;
+    double error_filtered_ = 0.0;
     double derivative_filtered_ = 0.0;
     double prev_measurement_ = 0.0;
     bool initialized_ = false;
@@ -131,7 +169,7 @@ private:
  * 
  * 傳統混控同時對 Roll/Pitch/Yaw 縮放；ArduPilot 工業級混控會：
  * 1. 先保證基礎懸停推力與 Roll/Pitch 姿態穩定力矩。
- * 2. 若加上 Yaw 力矩會導致任一馬達觸及 0 或上限，優先裁減 Yaw 力矩！
+ * 2. 若加上 Yaw 力矩會導致任一馬達觸及 MOT_SPIN_MIN 或上限，優先裁減 Yaw 力矩！
  *    徹底杜絕無人機在大角度轉彎或強偏航時因馬達飽和而失控翻滾。
  */
 class AP_MotorsMatrix {
@@ -148,7 +186,9 @@ public:
         double tau_roll,
         double tau_pitch,
         double tau_yaw,
-        double max_single_motor_thrust = 4.0)
+        double max_single_motor_thrust = 4.0,
+        double mot_spin_min = 0.05,
+        double throttle_headroom_ratio = 0.85)
     {
         MotorOutputs out{};
         out.limit_roll_pitch = false;
@@ -161,8 +201,9 @@ public:
             return out;
         }
 
-        // 限制基礎推力保留至少 15% 餘裕給姿態控制 (Throttle Headroom)
-        double max_base = max_single_motor_thrust * 0.85;
+        // 限制基礎推力保留餘裕給姿態控制 (預設保留 15% Throttle Headroom)
+        double clamped_headroom = std::clamp(throttle_headroom_ratio, 0.50, 0.95);
+        double max_base = max_single_motor_thrust * clamped_headroom;
         if (base_thrust > max_base) {
             base_thrust = max_base;
             out.limit_throttle = true;
@@ -184,12 +225,14 @@ public:
         double max_rp = *std::max_element(rp_diff.begin(), rp_diff.end());
 
         double rp_scale = 1.0;
-        if (base_thrust + min_rp < 0.0) {
-            rp_scale = std::min(rp_scale, base_thrust / (-min_rp + 1e-6));
+        if (base_thrust + min_rp < mot_spin_min) {
+            double avail_down = std::max(0.0, base_thrust - mot_spin_min);
+            rp_scale = std::min(rp_scale, avail_down / (-min_rp + 1e-6));
             out.limit_roll_pitch = true;
         }
         if (base_thrust + max_rp > max_single_motor_thrust) {
-            rp_scale = std::min(rp_scale, (max_single_motor_thrust - base_thrust) / (max_rp + 1e-6));
+            double avail_up = std::max(0.0, max_single_motor_thrust - base_thrust);
+            rp_scale = std::min(rp_scale, avail_up / (max_rp + 1e-6));
             out.limit_roll_pitch = true;
         }
         rp_scale = std::clamp(rp_scale, 0.0, 1.0);
@@ -206,8 +249,8 @@ public:
         for (int i = 0; i < 4; ++i) {
             double signed_yaw = yaw_sign[i] * tau_yaw;
             if (signed_yaw < 0.0) {
-                // 馬達推力向下減小，最多只能減到 0.05 N (MOT_SPIN_MIN 保底怠速，防止停槳鎖死)
-                double room_down = std::max(0.0, motor_rp[i] - 0.05);
+                // 馬達推力向下減小，最多只能減到 mot_spin_min (MOT_SPIN_MIN 保底怠速，防止停槳鎖死)
+                double room_down = std::max(0.0, motor_rp[i] - mot_spin_min);
                 if (-signed_yaw > room_down) {
                     yaw_allowed = std::min(yaw_allowed, room_down);
                     out.limit_yaw = true;
@@ -226,7 +269,7 @@ public:
         for (int i = 0; i < 4; ++i) {
             out.thrust_newtons[i] = std::clamp(
                 motor_rp[i] + yaw_sign[i] * final_tau_yaw,
-                0.0,
+                mot_spin_min,
                 max_single_motor_thrust
             );
         }

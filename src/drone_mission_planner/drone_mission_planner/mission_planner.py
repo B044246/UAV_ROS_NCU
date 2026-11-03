@@ -1,41 +1,76 @@
+import math
+import time
+from enum import Enum
+
 import rclpy
 from rclpy.node import Node
+from rcl_interfaces.msg import SetParametersResult
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
-from std_msgs.msg import Float64MultiArray
-import math
+from std_msgs.msg import Float64MultiArray, String, Bool
+
+
+class FlightState(Enum):
+    """工業級標準 8 態無人機任務有限狀態機 (Finite State Machine)"""
+    STANDBY = "STANDBY"       # 0. 地面待命 / 等待里程計連線
+    TAKEOFF = "TAKEOFF"       # 1. 平滑斜坡軌跡升空 (Smooth Ramp Climb)
+    HOVER = "HOVER"           # 2. 3D 定點定高與航向鎖定懸停
+    MANUAL = "MANUAL"         # 3. 鍵盤/遙控速度向量機動飛行
+    PATROL = "PATROL"         # 4. 空間邊界多航點自主巡航
+    RTH = "RTH"               # 5. 一鍵自主返航 (Return-To-Home)
+    LANDING = "LANDING"       # 6. 垂直平滑減速降落與觸地自動斷電
+    EMERGENCY = "EMERGENCY"   # 7. 里程計中斷看門狗保護 / 緊急水平緩降與超時斷電
 
 
 class MissionPlanner(Node):
     """
-    UAV 任務導航、外環串級控制器、空間感知避障邊界約束與一鍵返航系統
-    
+    UAV 任務導航、8 態有限狀態機 (FSM)、外環串級控制器、空間感知避障與雙軌導航系統
+
     核心功能：
-    1. 真實世界坐標系解耦 (True World Frame Decoupling)：
+    1. 標準 8 態有限狀態機 (FlightState FSM)：
+       - 徹底取代散落布林旗標，嚴格管理 STANDBY / TAKEOFF / HOVER / MANUAL / PATROL / RTH / LANDING / EMERGENCY 狀態轉換與積分器無縫重置。
+    2. 平滑起飛高度軌跡生成器 (Smooth Takeoff Trajectory Generator)：
+       - 以連續斜坡參考軌跡 z_ref(t) 取代傳統階躍硬給推，消除離地瞬間 (z=0.15m) 的推力暴衝與高度過衝。
+    3. 真實世界坐標系解耦 (True World Frame Decoupling)：
        - 將里程計 (base_link) 的機體線速度嚴格轉換至世界坐標系 (World ENU Frame)，
          徹底消除因偏航角 (Yaw) 旋轉引起的橢圓進動、90度交叉耦合與週期性波動問題。
-    2. 航向角閉環主動鎖定 (Yaw Heading Closed-Loop Lock)：
-       - 在無人機未打舵時主動鎖定航向目標角，消除旋翼微偏軸帶來的慢性自轉偏航漂移。
-    3. 空間感知系統 (Spatial Perception & Geofence)：
-       - 軟體演算法模擬 6 方位 (前、後、左、右、頂、底) 空間距離感測器。
-       - 支援動態空間邊界立方體 (預設 X∈[-4.0, 4.0]m, Y∈[-4.0, 4.0]m, Z∈[0.35, 6.0]m)。
-       - 提供柔性邊界排斥場 (Soft Boundary Repulsion) 與主動煞車減速防護。
-    4. 一鍵返航系統 (Return-To-Home, RTH - H 鍵)：
-       - 起飛時自動標定起飛原點 (Home Position)。
-       - 收到 H 鍵指令時，自主從任何位置平穩飛回起飛原點並精準定點懸停。
-    5. 自主範圍巡航與手動遙控平穩切換 (Patrol Mode - P 鍵 / Manual - M 鍵)。
+    4. 中環速度 PID 測量值微分 (D-on-M + PT1 低通濾波) 與條件抗積分飽和：
+       - 對實際測量速度取負微分並經 10Hz PT1 濾波，徹底消除鍵盤打舵或航點切換時的「微分衝擊 (Derivative Kick)」。
+    5. 雙軌導航指令發布 (Dual-Track Command Output)：
+       - 依據 `control_mode` ('dual' / 'attitude' / 'velocity') 發送 `/cmd_attitude` (供 C++ 200Hz 姿態內環控制器) 與 `/cmd_vel` (供 ArkLab HJ743 實體飛控 GUIDED 速度閉環)。
+    6. 空間感知系統 (Spatial Perception & Geofence) 與里程計看門狗保護 (Odom Watchdog Failsafe)。
     """
 
     def __init__(self):
         super().__init__('mission_planner')
 
-        # 1. 發布器：傳送姿態與推力訊號給 C++ 底層控制器 (100Hz)
+        # 宣告可配置參數
+        self.declare_parameter('takeoff_altitude', 2.0)
+        self.declare_parameter('takeoff_climb_rate', 1.2)
+        self.declare_parameter('landing_descend_rate', 0.5)
+        self.declare_parameter('odom_timeout_sec', 1.0)
+        self.declare_parameter('emergency_max_descent_sec', 5.0)
+        self.declare_parameter('control_mode', 'dual')  # 'dual', 'attitude', 'velocity'
+
+        self.default_takeoff_z = float(self.get_parameter('takeoff_altitude').value)
+        self.takeoff_climb_rate = float(self.get_parameter('takeoff_climb_rate').value)
+        self.landing_descend_rate = float(self.get_parameter('landing_descend_rate').value)
+        self.odom_timeout_sec = float(self.get_parameter('odom_timeout_sec').value)
+        self.emergency_max_descent_sec = float(self.get_parameter('emergency_max_descent_sec').value)
+        self.control_mode = str(self.get_parameter('control_mode').value).strip().lower()
+
+        self.add_on_set_parameters_callback(self._on_parameter_change)
+
+        # 1. 雙軌發布器：姿態推力指令 (/cmd_attitude) 與 3D 世界速度指令 (/cmd_vel)
         self.cmd_pub = self.create_publisher(Twist, '/cmd_attitude', 10)
+        self.cmd_vel_pub = self.create_publisher(Twist, '/cmd_vel', 10)
 
-        # 2. 空間感測器發布器：發布 6 方位距離資訊給 HUD 儀表板
+        # 2. 狀態機與空間感測器發布器
+        self.state_pub = self.create_publisher(String, '/drone/flight_state', 10)
         self.sensor_pub = self.create_publisher(Float64MultiArray, '/drone/spatial_sensors', 10)
+        self.arm_pub = self.create_publisher(Bool, '/ardupilot/cmd_arm', 10)
 
-        # 3. 訂閱 Gazebo 里程計：獲取當前真實 3D 空間位置、速度與姿態
+        # 3. 訂閱 Gazebo / 實機里程計 (/odom)
         self.odom_sub = self.create_subscription(
             Odometry, '/odom', self.odom_callback, 10)
 
@@ -43,33 +78,46 @@ class MissionPlanner(Node):
         self.teleop_sub = self.create_subscription(
             Twist, '/teleop_cmd', self.teleop_callback, 10)
 
-        # === 當前實際狀態 (World Frame) ===
+        # === 有限狀態機 (FSM State) ===
+        self.state = FlightState.STANDBY
+        self.emergency_start_time = 0.0
+        self.emergency_disarmed = False
+
+        # === 當前實際狀態 (World ENU Frame) ===
         self.current_x = 0.0
         self.current_y = 0.0
         self.current_z = 0.0
         self.current_vx = 0.0  # 世界系 World X 速度 (m/s)
         self.current_vy = 0.0  # 世界系 World Y 速度 (m/s)
         self.current_vz = 0.0  # 世界系 World Z 速度 (m/s)
+        self.prev_vx = 0.0
+        self.prev_vy = 0.0
+        self.deriv_vx_filt = 0.0
+        self.deriv_vy_filt = 0.0
         self.current_yaw = 0.0
         self.has_odom = False
+        self.last_odom_time = 0.0
 
         # === 控制目標 (Target Setpoints) ===
         self.target_x = 0.0
         self.target_y = 0.0
-        self.target_z = 2.0         # 預設起飛定高 2.0 公尺
-        self.target_yaw = 0.0       # 閉環鎖定目標航向角 (rad)
+        self.target_z = self.default_takeoff_z  # 預設起飛定高 2.0 公尺
+        self.z_ref = 0.50                       # 平滑高度參考軌跡狀態 (m)
+        self.target_yaw = 0.0                   # 閉環鎖定目標航向角 (rad)
         self.target_yaw_rate_input = 0.0
-        self.target_vx_body = 0.0   # 機體前進速度指令 (m/s)
-        self.target_vy_body = 0.0   # 機體側向速度指令 (m/s)
+        self.target_vx_body = 0.0               # 機體前進速度指令 (m/s)
+        self.target_vy_body = 0.0               # 機體側向速度指令 (m/s)
 
         # 起飛點 (Home Position)
         self.home_x = 0.0
         self.home_y = 0.0
-        self.home_z = 2.0
+        self.home_z = self.default_takeoff_z
 
-        # 自動定點鎖定狀態標記
+        # 相容性旗標與鎖定標記
         self.position_locked = False
         self.was_moving = False
+        self.patrol_mode = False
+        self.rth_mode = False
 
         # === 空間邊界設定 (Software Spatial Geofence Bounding Box) ===
         self.bound_x = [-4.0, 4.0]  # X 軸安全邊界 (m)
@@ -80,9 +128,7 @@ class MissionPlanner(Node):
         # 6 方位感測器即時測距值 [d_front, d_back, d_left, d_right, d_top, d_bottom]
         self.spatial_distances = [4.0, 4.0, 4.0, 4.0, 4.0, 2.0]
 
-        # === 導航模式狀態機 (Modes) ===
-        self.patrol_mode = False
-        self.rth_mode = False
+        # === 自主巡航航點清單 ===
         self.patrol_waypoints = [
             ( 2.5,  2.5, 2.0),
             (-2.5,  2.5, 2.5),
@@ -93,8 +139,8 @@ class MissionPlanner(Node):
         self.current_wp_idx = 0
 
         # === 物理參數與極限常數 ===
-        self.mass = 0.70                 # 機身總重 0.70 kg
-        self.gravity = 9.80665           # 重力加速度 9.81 m/s^2
+        self.mass = 0.70                              # 機身總重 0.70 kg
+        self.gravity = 9.80665                        # 重力加速度 9.81 m/s^2
         self.hover_thrust = self.mass * self.gravity  # 理論懸停推力 ≈ 6.86 N
         self.max_tilt_angle = math.radians(12.0)      # 最大傾斜角限制 12 度
         self.max_velocity = 1.2                       # 最大限制平移速度 (m/s)
@@ -107,10 +153,11 @@ class MissionPlanner(Node):
         # 1. 外環位置 P 控制器
         self.kp_pos_xy = 1.0
 
-        # 2. 中環速度 PID 控制器
+        # 2. 中環速度 PID 控制器 (含 PT1 測量值微分濾波與條件抗飽和)
         self.kp_vel_xy = 1.4
         self.ki_vel_xy = 0.08
         self.kd_vel_xy = 0.20
+        self.vel_fltd_hz = 10.0
         self.prev_err_vx = 0.0
         self.prev_err_vy = 0.0
 
@@ -130,8 +177,84 @@ class MissionPlanner(Node):
         self.timer = self.create_timer(self.dt, self.control_loop)
 
         self.get_logger().info(
-            f"🚀 UAV 空間感知外環導航控制器已啟動！(50Hz, 總重 {self.mass}kg, 安全空間 [±{self.bound_x[1]}m, ±{self.bound_y[1]}m, {self.bound_z[1]}m])"
+            f"🚀 UAV 8-態 FSM 雙軌空間導航控制器已啟動！(50Hz, 模式={self.control_mode}, 總重 {self.mass}kg, 安全空間 [±{self.bound_x[1]}m, ±{self.bound_y[1]}m, {self.bound_z[1]}m])"
         )
+
+    def _on_parameter_change(self, params):
+        for param in params:
+            if param.name == 'takeoff_altitude':
+                self.default_takeoff_z = float(param.value)
+            elif param.name == 'takeoff_climb_rate':
+                self.takeoff_climb_rate = float(param.value)
+            elif param.name == 'landing_descend_rate':
+                self.landing_descend_rate = float(param.value)
+            elif param.name == 'odom_timeout_sec':
+                self.odom_timeout_sec = float(param.value)
+            elif param.name == 'emergency_max_descent_sec':
+                self.emergency_max_descent_sec = float(param.value)
+            elif param.name == 'control_mode':
+                mode_val = str(param.value).strip().lower()
+                if mode_val not in ('dual', 'attitude', 'velocity'):
+                    return SetParametersResult(
+                        successful=False,
+                        reason="control_mode must be 'dual', 'attitude', or 'velocity'"
+                    )
+                self.control_mode = mode_val
+        return SetParametersResult(successful=True, reason="MissionPlanner parameters updated")
+
+    def publish_control_commands(self, cmd_msg: Twist, vel_msg: Twist):
+        """依據 `control_mode` 發布姿態推力指令 (`/cmd_attitude`) 與/或 世界系速度指令 (`/cmd_vel`)"""
+        if self.control_mode in ('dual', 'attitude'):
+            self.cmd_pub.publish(cmd_msg)
+        if self.control_mode in ('dual', 'velocity'):
+            self.cmd_vel_pub.publish(vel_msg)
+
+    def transition_to(self, new_state: FlightState):
+        """執行標準 FSM 狀態切換與邊界清理動作"""
+        if self.state == new_state:
+            return
+
+        old_state = self.state
+        self.state = new_state
+
+        # 進入 HOVER / RTH / PATROL / LANDING / EMERGENCY 時重置水平速度積分器，消除殘留慣性過衝
+        if new_state in (
+            FlightState.HOVER,
+            FlightState.RTH,
+            FlightState.PATROL,
+            FlightState.LANDING,
+            FlightState.EMERGENCY,
+        ):
+            self.integral_vx = 0.0
+            self.integral_vy = 0.0
+
+        if new_state in (FlightState.HOVER, FlightState.LANDING):
+            # 鎖定當前水平位置 (無論從 MANUAL、PATROL 或 RTH 切入 LANDING 皆原地垂直降落，不飛向舊航點)
+            self.target_x = max(self.bound_x[0] + 0.3, min(self.bound_x[1] - 0.3, self.current_x))
+            self.target_y = max(self.bound_y[0] + 0.3, min(self.bound_y[1] - 0.3, self.current_y))
+            self.target_vx_body = 0.0
+            self.target_vy_body = 0.0
+            self.target_yaw_rate_input = 0.0
+            self.position_locked = True
+            self.was_moving = False
+
+        if new_state == FlightState.LANDING:
+            self.z_ref = max(0.0, self.current_z)
+        elif new_state == FlightState.EMERGENCY:
+            self.emergency_start_time = time.monotonic()
+            self.emergency_disarmed = False
+            self.cmd_pitch_smoothed = 0.0
+            self.cmd_roll_smoothed = 0.0
+            self.integral_z = 0.0
+            self.target_vx_body = 0.0
+            self.target_vy_body = 0.0
+            self.target_yaw_rate_input = 0.0
+
+        # 同步布林相容旗標
+        self.rth_mode = (new_state == FlightState.RTH)
+        self.patrol_mode = (new_state == FlightState.PATROL)
+
+        self.get_logger().info(f"🔄 [FSM 狀態轉換] {old_state.value} -> {new_state.value}")
 
     def teleop_callback(self, msg: Twist):
         """
@@ -140,14 +263,9 @@ class MissionPlanner(Node):
         - msg.linear.y : 機體左方目標速度 (m/s)
         - msg.linear.z : 目標絕對高度 (m)
         - msg.angular.z: 目標偏航角速度 (rad/s)
-        - msg.angular.y: 導航模式信標 (2.0 = 一鍵返航 RTH, 1.0 = 自主巡航, <=0.0 = 手動/煞車)
+        - msg.angular.y: 導航模式信標 (2.0 = 一鍵返航 RTH, 1.0 = 自主巡航 PATROL, -2.0 = 垂直降落 LANDING, <=0.0 = 手動/懸停)
         """
-        # 手動打舵時自動解除 RTH 與 Patrol
         speed_cmd = math.hypot(msg.linear.x, msg.linear.y)
-        if speed_cmd > 0.05:
-            self.rth_mode = False
-            self.patrol_mode = False
-
         self.target_vx_body = float(msg.linear.x)
         self.target_vy_body = float(msg.linear.y)
 
@@ -156,30 +274,48 @@ class MissionPlanner(Node):
 
         self.target_yaw_rate_input = float(msg.angular.z)
 
-        # 檢查特殊模式切換旗標
+        # 依據模式信標與速度指令驅動 FSM 狀態轉換
         if msg.angular.y > 1.5:
-            # === 一鍵返航 (RTH - Return-To-Home) ===
-            self.rth_mode = True
-            self.patrol_mode = False
             self.target_vx_body = 0.0
             self.target_vy_body = 0.0
-            self.was_moving = False
-            self.get_logger().info(f"🏠 一鍵返航啟動！目標坐標: ({self.home_x:.2f}, {self.home_y:.2f}, {self.home_z:.2f})")
+            if self.state != FlightState.RTH:
+                self.get_logger().info(
+                    f"🏠 一鍵返航啟動！目標坐標: ({self.home_x:.2f}, {self.home_y:.2f}, {self.home_z:.2f})"
+                )
+            self.transition_to(FlightState.RTH)
+        elif msg.angular.y < -1.5:
+            self.target_vx_body = 0.0
+            self.target_vy_body = 0.0
+            self.transition_to(FlightState.LANDING)
         elif msg.angular.y > 0.5:
-            # === 自主巡航 (Patrol) ===
-            self.patrol_mode = True
-            self.rth_mode = False
-        elif msg.angular.y < -0.5:
-            # === 手動或急停 ===
-            self.patrol_mode = False
-            self.rth_mode = False
+            self.target_vx_body = 0.0
+            self.target_vy_body = 0.0
+            self.transition_to(FlightState.PATROL)
+        elif speed_cmd > 0.05:
+            if self.state == FlightState.LANDING and self.current_z < 0.20:
+                # 若已在地面降落待命，重新打舵則先重置水平速度並觸發安全平滑起飛
+                self.target_vx_body = 0.0
+                self.target_vy_body = 0.0
+                self.z_ref = max(self.current_z + 0.35, 0.50)
+                arm_msg = Bool()
+                arm_msg.data = True
+                self.arm_pub.publish(arm_msg)
+                self.transition_to(FlightState.TAKEOFF)
+            elif self.state not in (FlightState.STANDBY, FlightState.TAKEOFF, FlightState.LANDING):
+                self.transition_to(FlightState.MANUAL)
+        else:
+            # 停止打舵或收到急停信標 (angular.y <= 0.0)
+            if self.state in (FlightState.MANUAL, FlightState.PATROL, FlightState.RTH):
+                self.transition_to(FlightState.HOVER)
 
     def odom_callback(self, msg: Odometry):
         """
-        解析 Gazebo /odom 里程計資訊：
-        關鍵修正：將機體座標系 (child_frame_id = base_link) 的線速度精準轉換至世界 ENU 坐標系！
-        徹底消解因偏航旋轉引起的橢圓交叉偶合與週期性晃動。
+        解析 Gazebo / 實機 /odom 里程計資訊：
+        將機體座標系 (child_frame_id = base_link) 的線速度精準轉換至世界 ENU 坐標系！
+        徹底消解因偏航旋轉引起的橢圓交叉耦合與週期性晃動。
         """
+        self.last_odom_time = time.monotonic()
+
         pos = msg.pose.pose.position
         self.current_x = pos.x
         self.current_y = pos.y
@@ -207,23 +343,44 @@ class MissionPlanner(Node):
             self.current_vx = raw_world_vx
             self.current_vy = raw_world_vy
             self.current_vz = raw_world_vz
+            self.prev_vx = raw_world_vx
+            self.prev_vy = raw_world_vy
             self.target_x = self.current_x
             self.target_y = self.current_y
             self.home_x = self.current_x
             self.home_y = self.current_y
-            self.home_z = 2.0
+            self.home_z = self.default_takeoff_z
+            self.z_ref = max(self.current_z + 0.35, 0.50)
             self.target_yaw = self.current_yaw
             self.position_locked = True
             self.has_odom = True
+            self.transition_to(FlightState.TAKEOFF)
         else:
             self.current_vx = alpha * raw_world_vx + (1.0 - alpha) * self.current_vx
             self.current_vy = alpha * raw_world_vy + (1.0 - alpha) * self.current_vy
             self.current_vz = alpha * raw_world_vz + (1.0 - alpha) * self.current_vz
+            if self.state == FlightState.EMERGENCY:
+                # 里程計恢復連線：同步當前高度與航向，避免高度/姿態階躍跳變
+                self.prev_vx = self.current_vx
+                self.prev_vy = self.current_vy
+                self.deriv_vx_filt = 0.0
+                self.deriv_vy_filt = 0.0
+                self.target_yaw = self.current_yaw
+                if self.emergency_disarmed:
+                    arm_msg = Bool()
+                    arm_msg.data = True
+                    self.arm_pub.publish(arm_msg)
+                    self.emergency_disarmed = False
+                if self.current_z < 0.20:
+                    self.z_ref = max(self.current_z + 0.35, 0.50)
+                    self.transition_to(FlightState.TAKEOFF)
+                else:
+                    self.z_ref = max(self.bound_z[0], min(self.bound_z[1], self.current_z))
+                    self.target_z = max(self.bound_z[0] + 0.1, min(self.bound_z[1] - 0.1, self.current_z))
+                    self.transition_to(FlightState.HOVER)
 
     def update_spatial_perception(self):
-        """
-        軟體空間感知系統：計算機體與 6 方位虛擬環境邊界的即時距離
-        """
+        """軟體空間感知系統：計算機體與 6 方位虛擬環境邊界的即時距離"""
         d_front  = max(0.0, self.bound_x[1] - self.current_x)
         d_back   = max(0.0, self.current_x - self.bound_x[0])
         d_left   = max(0.0, self.bound_y[1] - self.current_y)
@@ -237,28 +394,95 @@ class MissionPlanner(Node):
         sensor_msg.data = [float(d) for d in self.spatial_distances]
         self.sensor_pub.publish(sensor_msg)
 
+    def publish_state(self):
+        """發布當前 FSM 狀態字串至 `/drone/flight_state`"""
+        state_msg = String()
+        state_msg.data = self.state.value
+        self.state_pub.publish(state_msg)
+
     def control_loop(self):
         """
-        50Hz 核心控制迴圈：空間感測保護 -> 外環位置 -> 中環速度 -> 姿態反解 -> 航向閉環
+        50Hz 核心控制迴圈：
+        看門狗檢查 -> 空間感測 -> 8 態 FSM 導航決策 -> 中環速度 PID (D-on-M) -> 姿態反解 -> 雙軌輸出
         """
         cmd_msg = Twist()
+        vel_msg = Twist()
 
         if not self.has_odom:
+            self.publish_state()
             cmd_msg.linear.z = 0.0
-            self.cmd_pub.publish(cmd_msg)
+            self.publish_control_commands(cmd_msg, vel_msg)
             return
 
         # -------------------------------------------------------------
-        # 步驟 0：更新空間感知感測器與邊界限制
+        # 步驟 0：里程計看門狗逾時檢查 (Odom Timeout Watchdog Failsafe)
         # -------------------------------------------------------------
+        elapsed_since_odom = time.monotonic() - self.last_odom_time
+        if elapsed_since_odom > self.odom_timeout_sec:
+            if self.state != FlightState.EMERGENCY:
+                self.get_logger().error(
+                    f"🚨 [Watchdog Failsafe] 里程計訊號中斷 ({elapsed_since_odom:.2f}s > {self.odom_timeout_sec:.2f}s)！強制切換至 EMERGENCY 水平緩降保護！"
+                )
+                self.transition_to(FlightState.EMERGENCY)
+
+            self.publish_state()
+            emergency_elapsed = max(0.0, time.monotonic() - self.emergency_start_time)
+            # 根據斷線前最後高度與緩降速率估算剩餘高度，避免因斷線後 current_z 凍結而永遠維持推力
+            est_remaining_z = max(0.0, self.current_z - self.landing_descend_rate * emergency_elapsed)
+
+            if est_remaining_z > 0.15 and emergency_elapsed < self.emergency_max_descent_sec:
+                cmd_msg.linear.z = float(0.90 * self.hover_thrust)
+                vel_msg.linear.z = float(-self.landing_descend_rate)
+            else:
+                cmd_msg.linear.z = 0.0
+                vel_msg.linear.z = 0.0
+                if not self.emergency_disarmed:
+                    arm_msg = Bool()
+                    arm_msg.data = False
+                    self.arm_pub.publish(arm_msg)
+                    self.emergency_disarmed = True
+
+            cmd_msg.angular.x = 0.0
+            cmd_msg.angular.y = 0.0
+            cmd_msg.angular.z = 0.0
+            self.publish_control_commands(cmd_msg, vel_msg)
+            return
+
+        # 更新空間感知感測器與邊界限制
         self.update_spatial_perception()
         d_front, d_back, d_left, d_right, d_top, d_bottom = self.spatial_distances
 
         # -------------------------------------------------------------
-        # 步驟 1：地面起飛狀態機 (Ground Takeoff Handling)
+        # 步驟 1：地面離地保護與平滑起飛軌跡生成 (Smooth Takeoff Trajectory)
         # -------------------------------------------------------------
-        # 若無人機在地面 (< 0.15m)，禁止任何傾斜姿態，以防地面摩擦力打滑翻車！
-        if self.current_z < 0.15:
+        if self.state == FlightState.TAKEOFF:
+            # 平滑推進目標參考高度 z_ref(t) = min(target_z, z_ref + v_climb * dt)
+            self.z_ref = min(self.target_z, self.z_ref + self.takeoff_climb_rate * self.dt)
+            if abs(self.current_z - self.target_z) < 0.15 and abs(self.current_vz) < 0.25:
+                self.z_ref = self.target_z
+                self.transition_to(FlightState.HOVER)
+        elif self.state == FlightState.LANDING:
+            # 平滑垂直下降軌跡
+            self.z_ref = max(0.0, self.z_ref - self.landing_descend_rate * self.dt)
+            if self.current_z < 0.14:
+                # 已觸地：切斷推力、歸零平滑傾角並重置積分器
+                self.integral_z = 0.0
+                self.integral_vx = 0.0
+                self.integral_vy = 0.0
+                self.cmd_pitch_smoothed = 0.0
+                self.cmd_roll_smoothed = 0.0
+                self.publish_state()
+                cmd_msg.linear.z = 0.0
+                self.publish_control_commands(cmd_msg, vel_msg)
+                return
+        else:
+            # 在空中正常飛行時，平滑跟隨 target_z
+            max_z_step = self.takeoff_climb_rate * self.dt
+            dz_target = max(-max_z_step, min(max_z_step, self.target_z - self.z_ref))
+            self.z_ref += dz_target
+
+        # 地面防翻車保護：當高度低於 0.15m 時，鎖定水平位置原點並禁止任何 Roll/Pitch 傾角
+        if self.current_z < 0.15 and self.state != FlightState.LANDING:
             self.target_x = self.current_x
             self.target_y = self.current_y
             self.home_x = self.current_x
@@ -269,52 +493,74 @@ class MissionPlanner(Node):
             self.cmd_roll_smoothed = 0.0
             self.target_yaw = self.current_yaw
 
-            # 垂直平穩給推起飛
-            cmd_msg.linear.z = float(self.hover_thrust + 1.5)
+            # 使用連續平滑的 z_ref 計算起飛推力，避免硬編碼階躍突變
+            err_z_ground = max(0.25, self.z_ref - self.current_z)
+            takeoff_thrust = self.hover_thrust + (self.kp_z * err_z_ground) - (self.kd_z * self.current_vz)
+            cmd_msg.linear.z = float(max(self.hover_thrust + 1.2, min(10.0, takeoff_thrust)))
             cmd_msg.angular.x = 0.0
             cmd_msg.angular.y = 0.0
             cmd_msg.angular.z = 0.0
-            self.cmd_pub.publish(cmd_msg)
+
+            vel_msg.linear.z = float(min(self.takeoff_climb_rate, err_z_ground))
+            self.publish_state()
+            self.publish_control_commands(cmd_msg, vel_msg)
             return
 
         # -------------------------------------------------------------
-        # 步驟 2：導航模式決策 (一鍵返航 RTH vs 自主巡航 vs 鍵盤遙控)
+        # 步驟 2：8 態 FSM 導航模式決策 (RTH / PATROL / LANDING / MANUAL / HOVER)
         # -------------------------------------------------------------
         cos_yaw = math.cos(self.current_yaw)
         sin_yaw = math.sin(self.current_yaw)
         speed_cmd = math.hypot(self.target_vx_body, self.target_vy_body)
 
-        if self.rth_mode:
+        if self.state == FlightState.RTH or self.rth_mode:
             # === 一鍵返航模式 (RETURN-TO-HOME, RTH) ===
             self.target_x = self.home_x
             self.target_y = self.home_y
             self.target_z = max(self.home_z, 2.0)  # 返航巡航安全高度
-            self.target_yaw = 0.0                  # 機頭回正朝向北
+            self.target_yaw = 0.0                  # 機頭回正朝向東/基準方向
 
             err_pos_x = self.target_x - self.current_x
             err_pos_y = self.target_y - self.current_y
             dist_to_home = math.hypot(err_pos_x, err_pos_y)
+            horiz_speed = math.hypot(self.current_vx, self.current_vy)
 
             # 外環位置控制器計算目標世界速度
             vx_desired_world = max(-self.max_velocity, min(self.max_velocity, self.kp_pos_xy * err_pos_x))
             vy_desired_world = max(-self.max_velocity, min(self.max_velocity, self.kp_pos_xy * err_pos_y))
 
-        elif self.patrol_mode:
+            # 若已精準收斂回到起飛點上方 (< 0.15m 且地速 < 0.10m/s)，保持鎖定
+            if dist_to_home < 0.15 and horiz_speed < 0.10:
+                self.position_locked = True
+
+        elif self.state == FlightState.PATROL or self.patrol_mode:
             # === 自主空間巡航模式 (Autonomous Bounded Patrol) ===
             wp = self.patrol_waypoints[self.current_wp_idx]
             self.target_x, self.target_y, self.target_z = wp
 
-            # 到達當前航點 (距離 < 0.4m) 則切換至下一個航點
+            # 到達當前航點 (距離 < 0.4m) 則切換至下一個航點並重置速度積分器防過衝
             dist_to_wp = math.hypot(self.target_x - self.current_x, self.target_y - self.current_y)
             if dist_to_wp < 0.4:
                 self.current_wp_idx = (self.current_wp_idx + 1) % len(self.patrol_waypoints)
+                wp = self.patrol_waypoints[self.current_wp_idx]
+                self.target_x, self.target_y, self.target_z = wp
+                self.integral_vx = 0.0
+                self.integral_vy = 0.0
 
             err_pos_x = self.target_x - self.current_x
             err_pos_y = self.target_y - self.current_y
             vx_desired_world = max(-self.max_velocity, min(self.max_velocity, self.kp_pos_xy * err_pos_x))
             vy_desired_world = max(-self.max_velocity, min(self.max_velocity, self.kp_pos_xy * err_pos_y))
 
-        elif speed_cmd > 0.05:
+        elif self.state == FlightState.LANDING:
+            # === 平滑垂直降落模式 (SMOOTH VERTICAL LANDING) ===
+            # 嚴格鎖定進入降落時的水平位置 (target_x, target_y)，並透過中環速度 PID 對水平初速進行主動煞車阻尼
+            err_pos_x = self.target_x - self.current_x
+            err_pos_y = self.target_y - self.current_y
+            vx_desired_world = max(-self.max_velocity, min(self.max_velocity, self.kp_pos_xy * err_pos_x))
+            vy_desired_world = max(-self.max_velocity, min(self.max_velocity, self.kp_pos_xy * err_pos_y))
+
+        elif self.state == FlightState.MANUAL or (self.state != FlightState.TAKEOFF and speed_cmd > 0.05):
             # === 鍵盤打舵機動飛行 (MANEUVERING) ===
             v_cmd_world_x = self.target_vx_body * cos_yaw - self.target_vy_body * sin_yaw
             v_cmd_world_y = self.target_vx_body * sin_yaw + self.target_vy_body * cos_yaw
@@ -337,7 +583,7 @@ class MissionPlanner(Node):
             self.was_moving = True
             self.position_locked = False
         else:
-            # === 鬆手自動煞車與定點懸停 (AUTO-BRAKE & POSITION HOLD) ===
+            # === 鬆手自動煞車與定點懸停 (HOVER / AUTO-BRAKE & POSITION HOLD) ===
             if self.was_moving:
                 self.target_x = max(self.bound_x[0] + 0.3, min(self.bound_x[1] - 0.3, self.current_x))
                 self.target_y = max(self.bound_y[0] + 0.3, min(self.bound_y[1] - 0.3, self.current_y))
@@ -352,28 +598,42 @@ class MissionPlanner(Node):
             vy_desired_world = max(-self.max_velocity, min(self.max_velocity, self.kp_pos_xy * err_pos_y))
 
         # -------------------------------------------------------------
-        # 步驟 3：中環速度 PID 控制器 (World Frame) -> 期望加速度
+        # 步驟 3：中環速度 PID 控制器 (World Frame, D-on-M + PT1 + 條件抗飽和)
         # -------------------------------------------------------------
-        # 此處兩者皆為真正的世界 ENU 坐標系速度，零坐標系失真！
         err_vel_x = vx_desired_world - self.current_vx
         err_vel_y = vy_desired_world - self.current_vy
 
-        # 積分累加與抗飽和限制
-        self.integral_vx += err_vel_x * self.dt
-        self.integral_vy += err_vel_y * self.dt
-        self.integral_vx = max(-self.integral_limit, min(self.integral_limit, self.integral_vx))
-        self.integral_vy = max(-self.integral_limit, min(self.integral_limit, self.integral_vy))
-
-        # 速度誤差數值微分項 (True Derivative on Error)
-        d_err_vx = (err_vel_x - self.prev_err_vx) / self.dt
-        d_err_vy = (err_vel_y - self.prev_err_vy) / self.dt
+        # 對實際世界速度取負微分 (Derivative on Measurement)，徹底消除目標階躍之微分衝擊！
+        raw_d_vx = -(self.current_vx - self.prev_vx) / self.dt
+        raw_d_vy = -(self.current_vy - self.prev_vy) / self.dt
+        self.prev_vx = self.current_vx
+        self.prev_vy = self.current_vy
         self.prev_err_vx = err_vel_x
         self.prev_err_vy = err_vel_y
 
-        a_des_world_x = (self.kp_vel_xy * err_vel_x) + (self.ki_vel_xy * self.integral_vx) + (self.kd_vel_xy * d_err_vx)
-        a_des_world_y = (self.kp_vel_xy * err_vel_y) + (self.ki_vel_xy * self.integral_vy) + (self.kd_vel_xy * d_err_vy)
+        # PT1 一階低通濾波器 (截止頻率 vel_fltd_hz = 10Hz)
+        rc_v = 1.0 / (2.0 * math.pi * max(1.0, self.vel_fltd_hz))
+        alpha_v = self.dt / (rc_v + self.dt)
+        self.deriv_vx_filt += alpha_v * (raw_d_vx - self.deriv_vx_filt)
+        self.deriv_vy_filt += alpha_v * (raw_d_vy - self.deriv_vy_filt)
 
         a_max = 2.0
+
+        # 雙向條件抗積分飽和 (Conditional Anti-Windup，當總加速度飽和且誤差同向時立即鎖定積分，含 integral=0 初態)
+        a_pre_x = (self.kp_vel_xy * err_vel_x) + (self.ki_vel_xy * self.integral_vx) + (self.kd_vel_xy * self.deriv_vx_filt)
+        a_pre_y = (self.kp_vel_xy * err_vel_y) + (self.ki_vel_xy * self.integral_vy) + (self.kd_vel_xy * self.deriv_vy_filt)
+
+        sat_x = abs(a_pre_x) >= a_max and (err_vel_x * a_pre_x > 0.0)
+        sat_y = abs(a_pre_y) >= a_max and (err_vel_y * a_pre_y > 0.0)
+
+        if not sat_x:
+            self.integral_vx = max(-self.integral_limit, min(self.integral_limit, self.integral_vx + err_vel_x * self.dt))
+        if not sat_y:
+            self.integral_vy = max(-self.integral_limit, min(self.integral_limit, self.integral_vy + err_vel_y * self.dt))
+
+        a_des_world_x = (self.kp_vel_xy * err_vel_x) + (self.ki_vel_xy * self.integral_vx) + (self.kd_vel_xy * self.deriv_vx_filt)
+        a_des_world_y = (self.kp_vel_xy * err_vel_y) + (self.ki_vel_xy * self.integral_vy) + (self.kd_vel_xy * self.deriv_vy_filt)
+
         a_des_world_x = max(-a_max, min(a_max, a_des_world_x))
         a_des_world_y = max(-a_max, min(a_max, a_des_world_y))
 
@@ -415,10 +675,16 @@ class MissionPlanner(Node):
             cmd_yaw_rate = max(-1.0, min(1.0, 1.8 * yaw_err))
 
         # -------------------------------------------------------------
-        # 步驟 7：垂直高度 PID 控制器與傾角推力補償
+        # 步驟 7：垂直高度 PID 控制器 (追蹤平滑軌跡 z_ref) 與傾角推力補償
         # -------------------------------------------------------------
-        self.target_z = max(self.bound_z[0] + 0.1, min(self.bound_z[1] - 0.1, self.target_z))
-        err_z = self.target_z - self.current_z
+        if self.state != FlightState.LANDING:
+            self.target_z = max(self.bound_z[0] + 0.1, min(self.bound_z[1] - 0.1, self.target_z))
+            z_setpoint = max(self.bound_z[0], min(self.bound_z[1], self.z_ref))
+        else:
+            z_setpoint = self.z_ref
+
+        err_z = z_setpoint - self.current_z
+        vz_desired_world = max(-1.0, min(self.takeoff_climb_rate, 1.5 * err_z))
 
         self.integral_z += err_z * self.dt
         self.integral_z = max(-1.0, min(1.0, self.integral_z))
@@ -432,14 +698,21 @@ class MissionPlanner(Node):
         final_thrust = max(3.0, min(11.0, compensated_thrust))
 
         # -------------------------------------------------------------
-        # 步驟 8：發布指令給底層 C++ 100Hz 姿態控制器
+        # 步驟 8：雙軌發布導航指令 (/cmd_attitude 與 /cmd_vel 與 /drone/flight_state)
         # -------------------------------------------------------------
+        self.publish_state()
+
         cmd_msg.linear.z = float(final_thrust)
         cmd_msg.angular.x = float(self.cmd_roll_smoothed)
         cmd_msg.angular.y = float(self.cmd_pitch_smoothed)
         cmd_msg.angular.z = float(cmd_yaw_rate)
 
-        self.cmd_pub.publish(cmd_msg)
+        vel_msg.linear.x = float(vx_desired_world)
+        vel_msg.linear.y = float(vy_desired_world)
+        vel_msg.linear.z = float(vz_desired_world)
+        vel_msg.angular.z = float(cmd_yaw_rate)
+
+        self.publish_control_commands(cmd_msg, vel_msg)
 
 
 def main(args=None):

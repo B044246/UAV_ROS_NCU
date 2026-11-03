@@ -2,7 +2,7 @@
 import rclpy
 from rclpy.node import Node
 from nav_msgs.msg import Odometry
-from std_msgs.msg import Float64MultiArray, String
+from std_msgs.msg import Float64MultiArray, String, Bool
 from geometry_msgs.msg import Twist
 from sensor_msgs.msg import BatteryState
 import math
@@ -34,11 +34,15 @@ class TelemetryDashboard(Node):
         self.sensor_sub = self.create_subscription(
             Float64MultiArray, '/drone/spatial_sensors', self.sensor_callback, 10)
 
-        # 訂閱真實飛控電量狀態與飛行模式 (支援 翔大 H7V1 / MAVLink Bridge)
+        # 訂閱真實飛控電量狀態、飛行模式、安全解鎖狀態與上層 8-態 FSM 狀態 (支援 ArkLab HJ743 / MAVLink Bridge)
         self.battery_sub = self.create_subscription(
             BatteryState, '/battery_state', self.battery_callback, 10)
         self.mode_sub = self.create_subscription(
             String, '/flight_mode', self.mode_callback, 10)
+        self.fsm_sub = self.create_subscription(
+            String, '/drone/flight_state', self.fsm_callback, 10)
+        self.armed_sub = self.create_subscription(
+            Bool, '/ardupilot/armed_state', self.armed_callback, 10)
 
         # 電量與模式狀態變數
         self.has_battery = False
@@ -46,6 +50,8 @@ class TelemetryDashboard(Node):
         self.battery_current = 0.0
         self.battery_percentage = 1.0
         self.flight_mode_str = "STANDBY"
+        self.fsm_state_str = "STANDBY"
+        self.is_armed = True
 
         # 狀態變數
         self.spatial_distances = [2.0, 2.0, 2.0, 2.0, 0.8, 2.0]
@@ -71,6 +77,7 @@ class TelemetryDashboard(Node):
         self.cmd_thrust = 0.0
         self.is_rth = False
         self.is_patrol = False
+        self.is_landing = False
         self.home_x = 0.0
         self.home_y = 0.0
 
@@ -96,6 +103,12 @@ class TelemetryDashboard(Node):
 
     def mode_callback(self, msg: String):
         self.flight_mode_str = msg.data
+
+    def fsm_callback(self, msg: String):
+        self.fsm_state_str = msg.data
+
+    def armed_callback(self, msg: Bool):
+        self.is_armed = bool(msg.data)
 
     def odom_callback(self, msg: Odometry):
         pos = msg.pose.pose.position
@@ -153,12 +166,19 @@ class TelemetryDashboard(Node):
         if msg.angular.y > 1.5:
             self.is_rth = True
             self.is_patrol = False
+            self.is_landing = False
+        elif msg.angular.y < -1.5:
+            self.is_landing = True
+            self.is_rth = False
+            self.is_patrol = False
         elif msg.angular.y > 0.5:
             self.is_patrol = True
             self.is_rth = False
+            self.is_landing = False
         else:
             self.is_rth = False
             self.is_patrol = False
+            self.is_landing = False
 
     def update_freq(self):
         self.odom_freq = self.odom_count
@@ -197,12 +217,14 @@ class TelemetryDashboard(Node):
         if not self.has_odom:
             flight_state = "DISCONNECTED"
         elif self.flight_mode_str not in ["STANDBY", "UNKNOWN"]:
-            flight_state = f"{self.flight_mode_str} (H7V1 實體模式)"
+            flight_state = f"{self.flight_mode_str} (ArkLab HJ743 實體模式)"
+        elif self.is_landing or self.fsm_state_str == "LANDING":
+            flight_state = "🛬 SMOOTH LANDING (平滑垂直降落中)"
         elif self.z < 0.15:
             flight_state = "ON GROUND / STANDBY"
-        elif self.is_rth:
+        elif self.is_rth or self.fsm_state_str == "RTH":
             flight_state = f"🏠 RETURNING HOME (一鍵返航中 | 距起點 {dist_home:.2f}m)"
-        elif self.is_patrol:
+        elif self.is_patrol or self.fsm_state_str == "PATROL":
             flight_state = "🤖 AUTONOMOUS PATROL (自主巡航中)"
         elif abs(self.z - self.target_z) < 0.15 and abs(self.vz) < 0.1:
             flight_state = "STEADY HOVER (定高懸停中)"
@@ -211,7 +233,8 @@ class TelemetryDashboard(Node):
         else:
             flight_state = "MANEUVERING"
 
-        output.append(f" 📡 系統狀態: {status_color}{flight_state}\033[0m  |  Odom 頻率: \033[1;33m{int(self.odom_freq):3d} Hz\033[0m  |  總重: 0.70 kg (6.86 N)")
+        arm_badge = "\033[1;32mARMED\033[0m" if self.is_armed else "\033[1;31mDISARMED\033[0m"
+        output.append(f" 📡 系統狀態: {status_color}{flight_state}\033[0m | FSM: \033[1;35m{self.fsm_state_str}\033[0m | {arm_badge} | Odom: \033[1;33m{int(self.odom_freq):3d} Hz\033[0m")
         
         # 若有實體電池資料，顯示即時電量儀表
         if self.has_battery:

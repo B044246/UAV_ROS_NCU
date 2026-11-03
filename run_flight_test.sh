@@ -1,6 +1,13 @@
 #!/bin/bash
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source /opt/ros/jazzy/setup.bash
-source /workspace/install/setup.bash
+if [ -f "$HOME/.uav_ros_install/setup.bash" ]; then
+    source "$HOME/.uav_ros_install/setup.bash"
+elif [ -f "$SCRIPT_DIR/install/setup.bash" ]; then
+    source "$SCRIPT_DIR/install/setup.bash"
+elif [ -f "/workspace/install/setup.bash" ]; then
+    source /workspace/install/setup.bash
+fi
 
 echo "Starting full drone simulation stack..."
 ros2 launch drone_description sim.launch.py \
@@ -14,7 +21,7 @@ LAUNCH_PID=$!
 sleep 2
 
 echo "Running automated flight altitude verifier..."
-python3 /workspace/verify_flight.py
+python3 "$SCRIPT_DIR/verify_flight.py"
 TEST_RES=$?
 
 echo "Stopping simulation stack..."

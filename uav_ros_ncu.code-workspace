@@ -1,0 +1,31 @@
+{
+  "folders": [
+    {
+      "name": "uav_ros_ncu",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "python.autoComplete.extraPaths": [
+      "/workspace/install/drone_mission_planner/lib/python3.12/site-packages",
+      "/opt/ros/jazzy/lib/python3.12/site-packages"
+    ],
+    "python.analysis.extraPaths": [
+      "/workspace/install/drone_mission_planner/lib/python3.12/site-packages",
+      "/opt/ros/jazzy/lib/python3.12/site-packages"
+    ],
+    "files.associations": {
+      "*.param": "ini",
+      "*.launch.py": "python"
+    },
+    "terminal.integrated.defaultProfile.windows": "PowerShell"
+  },
+  "extensions": {
+    "recommendations": [
+      "ms-vscode.cpptools",
+      "ms-python.python",
+      "ms-vscode-remote.remote-containers",
+      "ms-iot.vscode-ros"
+    ]
+  }
+}

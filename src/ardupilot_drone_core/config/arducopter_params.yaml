@@ -40,4 +40,8 @@ ardupilot_flight_controller:
     MOT_THST_HOVER: 6.86      # 懸停基準總推力 (N, 0.70kg * 9.81m/s^2)
     MOT_MAX_THRUST: 4.0       # 單顆馬達最大推力上限 (N)
     MOT_YAW_HEADROOM: 0.25    # 偏航力矩優先度餘量 (優先保護 Roll/Pitch 不失控翻車)
+    MOT_THST_HEADROOM: 0.85   # 基礎油門上限比例 (預留 15% 推力餘裕供 Roll/Pitch 姿態控制)
+    MOT_SPIN_MIN: 0.05        # 解鎖後最低保底怠速推力 (N, 防止空中停槳鎖死)
     MOT_SLEW_ALPHA: 0.40      # 電調/轉子慣性一階平滑係數
+    AUTO_ARM_ON_START: true   # 模擬器啟動時預設自動解鎖 (可透過 /ardupilot/cmd_arm 隨時上鎖斷電)
+
