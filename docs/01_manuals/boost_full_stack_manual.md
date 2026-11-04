@@ -2,6 +2,7 @@
 
 > **專案名稱**：`UAV_ROS_NCU`（國立中央大學無人機自主飛控與空間感知專題）  
 > **目標硬體**：台灣方舟科技 **ArkLab HJ743**（STM32H743VIT6, 480MHz, 雙 IMU 冗餘, ArduCopter 4.4+）與 Gazebo Harmonic 200Hz SITL 雙軌架構  
+> **專案內同步路徑**：[docs/boost_full_stack_optimization_and_operation_manual.md](file:///D:/uav_ros_ncu/docs/boost_full_stack_optimization_and_operation_manual.md)  
 > **文件定位**：本報告書詳細記錄本次針對**底層 C++ 200Hz 飛控核心**、**MAVLink 實機通訊橋接層**與**上層 Python 50Hz 任務導航規劃器**所執行的 6 大核心工程升級，包含完整數學物理推導、修改前後代碼逐行對照、自動化測試驗證結果，以及模擬器與實機之完整標準作業程序（SOP）。
 
 ---
@@ -14,7 +15,7 @@
    - [2.3 ROS 2 線上動態調參機制 (`Dynamic Parameter Reconfiguration`)](#23-ros-2-線上動態調參機制-dynamic-parameter-reconfiguration)
 3. [第三部分：MAVLink 實機橋接層 (`ardupilot_mavlink_bridge.py`) 深度優化解析](#第三部分mavlink-實機橋接層-ardupilot_mavlink_bridgepy-深度優化解析)
    - [3.1 分段線性懸停油門標定與電池壓降動態補償演算法](#31-分段線性懸停油門標定與電池壓降動態補償演算法)
-   - [3.2 雙軌控制：新增 `/cmd_vel` 世界座標系 ENU $\to$ NED 3D 速度閉環導航](#32-雙軌控制新增-cmd_vel-世界座標系-enu-to-ned-3d-速度閉環導航)
+   - [3.2 雙軌控制與通道仲裁：`/cmd_vel` 世界座標系 ENU $\to$ NED 3D 速度閉環導航](#32-雙軌控制與通道仲裁cmd_vel-世界座標系-enu-to-ned-3d-速度閉環導航)
 4. [第四部分：上層任務導航 (`drone_mission_planner`) 深度優化解析](#第四部分上層任務導航-drone_mission_planner-深度優化解析)
    - [4.1 工業級 8 態有限狀態機 (`FlightState` FSM) 架構設計](#41-工業級-8-態有限狀態機-flightstate-fsm-架構設計)
    - [4.2 平滑起飛高度參考軌跡 $z_{\text{ref}}(t)$：徹底消除離地瞬間 ($z=0.15\text{m}$) 推力暴衝](#42-平滑起飛高度參考軌跡-z_textreft徹底消除離地瞬間-z015textm-推力暴衝)
@@ -275,7 +276,7 @@ ros2 run drone_mission_planner teleop_keyboard
   * **`[Q / E]`**：左轉 / 右轉偏航角速度（鬆手後由閉環航向鎖定維持機頭角度）。
   * **`[P]`**：啟動 **自主空間巡航模式 (`PATROL`)**，依序巡航 5 個三維邊界航點。
   * **`[H]`**：啟動 **一鍵自主返航 (`RTH`)**，自動拉升至安全高度飛回起飛原點 $(0, 0, 2.0\text{m})$。
-  * **`[L]`**：啟動 **平滑垂直降落 (`LANDING`)**，以 $-0.5\text{m/s}$ 緩降至地面並在 $z < 0.14\text{m}$ 自動切斷馬達推力。
+  * **`[L]`**：啟動 **平滑垂直降落 (`LANDING`)**，立即鎖定當前水平座標並煞停水平速度，以 $-0.4\text{m/s}$ 垂直緩降至地面，在 $z < 0.14\text{m}$ 自動切斷馬達推力。
   * **`[Space / X]`**：主動煞車並鎖定當前位置懸停 (`HOVER`)。
 
 ---
@@ -334,4 +335,3 @@ ros2 topic pub --once /ardupilot/cmd_arm std_msgs/msg/Bool "{data: true}"
 | **Q2：當操作員按鍵打舵或切換航點時，速度目標突然改變，為什麼不會產生微分衝擊 (Derivative Kick)？** | 無論是上層 50Hz 中環速度 PID 還是底層 200Hz 內環角速度 `AC_PID`，我們都採用工業級 **測量值微分 (Derivative on Measurement, D-on-M)** $-\frac{dx_{\text{meas}}}{dt}$ 搭配一階 **PT1 低通濾波器**，對目標階躍完全免疫，同時保有純阻尼效果。 | [`mission_planner.py#L601-L639`](file:///D:/uav_ros_ncu/src/drone_mission_planner/drone_mission_planner/mission_planner.py#L601-L639)<br>[`ac_attitude_control.hpp#L118-L139`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/include/ardupilot_drone_core/ac_attitude_control.hpp#L118-L139) |
 | **Q3：實機飛行時電池電壓一直掉，你們怎麼處理推力衰減？** | 我們在 MAVLink 橋接層實作了分段線性懸停油門標定（將 `6.86N` 錨定於 `hover_thrust_ratio=0.45`），並即時讀取 `SYS_STATUS` 的電池電壓 $V_{\text{bat}}$，乘上 $\kappa_V = \text{clamp}(V_{\text{nom}}/V_{\text{bat}}, 0.85, 1.25)$ 進行動態壓降補償；同時也支援直接發送 `/cmd_vel` 交由 ArkLab HJ743 內部 400Hz EKF3 閉環定高定速，並具備防止雙軌同發衝突的仲裁機制。 | [`ardupilot_mavlink_bridge.py#L338-L413`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/scripts/ardupilot_mavlink_bridge.py#L338-L413) |
 | **Q4：如果飛到一半定位或里程計 (`/odom`) 斷線，無人機會怎樣？** | 我們在 `MissionPlanner` 內建了 `odom_timeout_sec = 1.0s` 的看門狗保護（Watchdog Failsafe）。一旦逾時，FSM 立即強制切入 `EMERGENCY` 狀態，將平滑姿態角與目標 Roll/Pitch/YawRate 歸零水平，以 90% 懸停推力垂直緩降，並在估算高度觸地或逾時後自動切斷馬達推力與發送上鎖 (`/ardupilot/cmd_arm = False`)；若訊號中途恢復則無縫重同步高度與航向。 | [`mission_planner.py#L418-L449`](file:///D:/uav_ros_ncu/src/drone_mission_planner/drone_mission_planner/mission_planner.py#L418-L449)<br>[`mission_planner.py#L362-L380`](file:///D:/uav_ros_ncu/src/drone_mission_planner/drone_mission_planner/mission_planner.py#L362-L380) |
-
