@@ -27,7 +27,7 @@ docs/
 
 | 文件名稱 | 核心內容說明 | 適用對象 / 使用時機 |
 | :--- | :--- | :--- |
-| 🚀 **[boost_full_stack_manual.md](./01_manuals/boost_full_stack_manual.md)** | **【最核心全棧手冊】** 記錄底層 200Hz C++ 飛控、MAVLink 橋接器與上層 8-態 FSM 的 6 大優化；包含詳細數學推導、代碼對照、`verify_boost_stack.py` 自動化驗證及模擬/實機 SOP。 | 程式碼修改、實驗室調參、全功能實戰測試 |
+| 🚀 **[boost_full_stack_manual.md](./01_manuals/boost_full_stack_manual.md)** | **【最核心全棧手冊】** 記錄底層 200Hz/100Hz C++ 飛控（5 態 Spool 軟啟動、AFF 角加速度前饋、線上懸停推力學習）、MAVLink 橋接器（EKF3 健康度、2 階段低電壓返航）與上層 8-態 FSM + L1 幾何航跡追隨器的 12 大優化；含完整數學推導、`verify_boost_stack.py` 驗證與 SOP。 | 程式碼修改、實驗室調參、全功能實戰測試 |
 | 🔌 **[arklab_hj743_handbook.md](./01_manuals/arklab_hj743_handbook.md)** | **【硬體與代碼整改指南】** 台灣方舟科技 ArkLab HJ743 (STM32H743) 完整引腳定義、TELEM1 接線規範、MAVLink 參數檔使用說明，以及 4 個手把手代碼整改實戰。 | 硬體接線、實機連線、自主修改 C++/Python 代碼 |
 
 ---
