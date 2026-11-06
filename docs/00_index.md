@@ -39,6 +39,7 @@ docs/
 | 👨‍🏫 **[professor_presentation.md](./02_meeting_and_qa/professor_presentation.md)** | **【向教授報告答辯全攻略】** 包含 4 大階段串級控制邏輯架構、教授必問經典考題應答要點、10 分鐘口頭報告講稿骨架與投影片設計指引。 | 專題會議前夕、期中期末口試口頭報告 |
 | 👥 **[teammate_inquiry_brief.md](./02_meeting_and_qa/teammate_inquiry_brief.md)** | **【組員問題大解密】** 深入解密 ArduPilot 開源套件龐大結構、長時模擬墜機真正原因（混控積分飽和未反饋）、板載感測器（IMU/氣壓計/磁力計）數據流向。 | 組員技術討論、程式碼審查、解答疑難雜症 |
 | ⚡ **[quick_study_cheatsheet.md](./02_meeting_and_qa/quick_study_cheatsheet.md)** | **【10 分鐘考前/答辯速查表】** 精簡提煉控制器數學公式、關鍵參數表格與一問一答速查，去除繁瑣文字，直擊核心重點。 | 上台前 10 分鐘快速複習、考前重點衝刺 |
+| 📚 **[ardupilot_control_references.md](./02_meeting_and_qa/ardupilot_control_references.md)** | **【底層飛控權威資料來源與文獻手冊】** 嚴謹收錄 ArduPilot 官方開源原始碼路徑、官方開發者手冊、Leonard Hall 研討會影音、AIAA 同行評審學術論文，以及與本專案 C++ 代碼之百分之百精確映射。 | 撰寫專題論文、技術報告、答辯溯源引證 |
 
 ---
 
