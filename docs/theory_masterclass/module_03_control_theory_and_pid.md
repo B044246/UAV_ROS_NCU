@@ -131,3 +131,70 @@ xychart-beta
 ```
 
 這套函數完整實作於 `ac_attitude_control.hpp` 第 17~44 行。它保證了無人機無論面對多麼劇烈的打舵指令，都能以優雅、絲滑、不翻覆的姿態極速收斂！
+
+---
+
+### 9.4 外環幾何導引律：L1 航段追蹤與自適應 Carrot-Chasing 演算法
+
+在傳統無人機導航中，直接將下一個航點坐標餵給位置 PID 控制器（Point-to-Point Navigation），會導致飛行軌跡在航點之間形成嚴重切角、在橫風干擾下大幅橫向漂移、以及到達轉彎處時速度驟降後猛然起步的「頓挫感」。
+
+為此，本專案在上層控制器實作了航太級 **L1 非線性導引律 (L1 Guidance Logic)** 與 **自適應胡蘿蔔航跡追蹤 (Adaptive Carrot-Chasing Algorithm)**。
+
+```mermaid
+graph LR
+    subgraph PathSeg ["航段 AB 與幾何投影"]
+        A["起點 A (seg_start)"] --- Pproj["正交投影點 P_proj"]
+        Pproj --- Pcarrot["虛擬胡蘿蔔點 P_carrot"]
+        Pcarrot --- B["終點 B (target_wp)"]
+    end
+    
+    Drone["無人機當前位置 P"] -.->|"正交垂線 (XTE 橫偏誤差)"| Pproj
+    Drone ==>|"前瞻導引速度向量 v_des"| Pcarrot
+```
+
+#### 1. 航段幾何特徵與正交投影
+給定當前巡航航段之起點 $A = [x_A, y_A]^T$ 與目標終點 $B = [x_B, y_B]^T$：
+- 航段向量：$\vec{AB} = B - A = [\Delta x_{AB}, \Delta y_{AB}]^T$，航段長度 $L_{AB} = \|\vec{AB}\|$。
+- 航向單位切向量：$\hat{u} = \frac{\vec{AB}}{L_{AB}} = [u_x, u_y]^T$。
+- 航向單位法向量（左側為正）：$\hat{n} = [-u_y, u_x]^T$。
+
+設無人機當前水平位置為 $P = [x, y]^T$，相對起點之位移向量為 $\vec{AP} = P - A$：
+1. **沿線投影長度**：
+   $$s_{\text{proj}} = \text{clamp}\left( \vec{AP} \cdot \hat{u}, \ 0, \ L_{AB} \right) = \text{clamp}\left( (x - x_A)u_x + (y - y_A)u_y, \ 0, \ L_{AB} \right)$$
+2. **正交投影點坐標**：
+   $$P_{\text{proj}} = A + s_{\text{proj}} \hat{u}$$
+3. **橫向偏航距誤差 (Cross-Track Error, XTE)**：
+   $$\text{XTE} = |\vec{AP} \cdot \hat{n}| = |-(x - x_A)u_y + (y - y_A)u_x|$$
+   XTE 直觀反映了無人機偏離預定直線航線的絕對物理側移距離（米）。
+
+#### 2. 自適應前瞻距離 (Adaptive Lookahead Distance)
+在經典 L1 導引中，前瞻距離 $L$ 決定了橫向誤差收斂的阻尼特性：
+- 前瞻距離過大：航線貼合遲鈍，過彎時橫向超調大。
+- 前瞻距離過小：容易在航線兩側蛇行擺盪（Cross-track Hunting）。
+
+專案在 [`mission_planner.py#L268`](file:///D:/uav_ros_ncu/src/drone_mission_planner/drone_mission_planner/mission_planner.py#L268) 中設計了**動態自適應前瞻距離**：
+$$L_{\text{lookahead}} = \max\Big( L_{\min}, \ L_0 - k_{\text{adapt}} \cdot \min(\text{XTE}, L_0) \Big)$$
+- 標稱前瞻距離 $L_0 = 0.90\text{ m}$，最小安全下限 $L_{\min} = 0.30\text{ m}$，$k_{\text{adapt}} = 0.5$。
+- **物理特性**：
+  - 當無人機受到強側風吹離航線（$\text{XTE}$ 增大）時，前瞻距離自動急劇縮短至 $0.30\text{m}$，使虛擬牽引點迅速拉回航線，表現為強橫向修正力矩；
+  - 當無人機精準貼合航線（$\text{XTE} \to 0$）時，前瞻距離舒展恢復至 $0.90\text{m}$，消除微小波動，巡航飛行如絲般平滑！
+
+#### 3. 虛擬胡蘿蔔航點 (Carrot Point) 與世界系目標速度合成
+在正交投影點前方沿航向推進動態前瞻距離，取得虛擬「胡蘿蔔點」$P_{\text{carrot}}$：
+$$s_{\text{carrot}} = \min(L_{AB}, \ s_{\text{proj}} + L_{\text{lookahead}})$$
+$$P_{\text{carrot}} = A + s_{\text{carrot}} \hat{u}$$
+
+由此計算導引牽引向量與期望巡航速度：
+$$\vec{e}_{\text{carrot}} = P_{\text{carrot}} - P$$
+設距終點直線距離為 $d_{\text{end}} = \|B - P\|$，期望巡航地速為：
+$$v_{\text{des}} = \min\big( v_{\max}, \ K_{p,\text{pos}} \cdot d_{\text{end}} \big)$$
+最終合成為平滑的世界系目標速度：
+$$\vec{v}_{\text{des}}^W = v_{\text{des}} \frac{\vec{e}_{\text{carrot}}}{\|\vec{e}_{\text{carrot}}\|}$$
+
+#### 4. 自動航向對準 (Auto-Yaw Lookahead)
+傳統無人機在橫向移動時機頭始終固定朝向北方（Crab Flight 側滑），迎風阻力大且航拍相機無法朝向運動方向。
+專案在 [`mission_planner.py#L658-L665`](file:///D:/uav_ros_ncu/src/drone_mission_planner/drone_mission_planner/mission_planner.py#L658-L665) 及 [`#L693-L698`](file:///D:/uav_ros_ncu/src/drone_mission_planner/drone_mission_planner/mission_planner.py#L693-L698) 實作了 **Auto-Yaw Lookahead**：
+- 當距目標航點距離大於 $0.45\text{m}$ 且前向速度大於 $0.05\text{m/s}$ 時，即時計算牽引速度向量的方位角：
+  $$\psi_{\text{target}} = \text{atan2}(v_{\text{des},y}^W, \ v_{\text{des},x}^W)$$
+- 無人機機頭會以優雅流暢的姿態自動旋轉，永遠正對著航跡前進方向飛行；當抵達航點或返航降落時，平滑解耦回正，實現完美的自動化航行表現！
+

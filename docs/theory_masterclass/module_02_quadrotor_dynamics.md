@@ -45,7 +45,7 @@ $$m \ddot{\vec{p}} = R_{B}^W \begin{bmatrix} 0 \\ 0 \\ T \end{bmatrix} - \begin{
 唯一的辦法是**「歪頭（傾斜機身）」**：
 透過旋轉矩陣 $R_B^W$，將垂直推力的一部分投影到水平面，產生水平加速度：
 $$\ddot{x} \approx g \cdot \theta \quad (\text{Pitch }), \quad \ddot{y} \approx -g \cdot \phi \quad (\text{Roll })$$
-這正是 `mission_planner.py` 第 390~391 行中，**為什麼要用加速度除以重力反解姿態角**的根本數學原理：
+這正是 [`mission_planner.py#L802`](file:///D:/uav_ros_ncu/src/drone_mission_planner/drone_mission_planner/mission_planner.py#L800-L807) 中，**為什麼要用加速度除以重力反解姿態角**的根本數學原理：
 ```python
 raw_pitch = math.atan2(a_des_body_x, self.gravity)
 raw_roll  = math.atan2(-a_des_body_y, self.gravity)
@@ -127,3 +127,52 @@ graph TD
    - **如果推力不夠轉向怎麼辦？ArduPilot 會毫不猶豫地「犧牲轉向速度」，強行壓低偏航力矩，換取無人機絕對不墜機！**
 
 這就是為什麼真實世界的工業無人機能在狂風暴雨中猛打舵依然穩如泰山的終極秘密！
+
+---
+
+### 6.4 地面效應空氣動力學 (Ground Effect Aerodynamics) 與自適應門檻 ($z > 0.40\text{m}$ Gate)
+
+無人機在緊貼地面飛行時，其受到的空氣動力學環境與開闊高空有著天壤之別。
+
+#### 1. 旋翼地面效應的物理本質 (Ground Effect Aerodynamics)
+當旋翼接近剛性地面時（通常在離地高度 $z < 2R \sim 4R$，其中 $R$ 為螺旋槳半徑，本專案旋翼半徑 $R \approx 0.10\text{m}$，對應臨界高度約 $0.40\text{m}$）：
+- **下洗氣流受阻與誘導速度下降**：螺旋槳向下高速噴射的下洗氣流（Downwash Slipstream）撞擊不可穿透的地面，氣流被迫向四周放射狀散開，在旋翼下方形成高壓氣墊。
+- **有效攻角增加與升力暴增**：地面邊界條件大幅抑制了旋翼平面的誘導速度（Induced Velocity $v_i$），進而減小了氣流相對葉片的誘導下洗角，使得螺旋槳翼型剖面的「有效攻角 $\alpha_{\text{eff}}$」顯著增大。
+- **Cheeseman & Bennett 經典升力增益公式**：
+  $$\frac{T_{\text{IGE}}}{T_{\text{OGE}}} = \frac{1}{1 - \left( \frac{R}{4z} \right)^2}$$
+  其中 $T_{\text{IGE}}$ 為地面效應內升力（In Ground Effect），$T_{\text{OGE}}$ 為自由空域升力（Out of Ground Effect）。
+  在 $z = 0.15\text{m}$ 時，螺旋槳僅需約 $80\% \sim 85\%$ 的自由空域轉速即可產生平衡自重的推力！
+
+#### 2. 地面紊流與氣墊滾翻陷阱 (Ground Vortex Cushion & Dynamic Instabilities)
+地面效應並不是免費的午餐。伴隨升力增加的，是極度混亂的渦流邊界層：
+1. **環形地面渦（Ground Vortex）**：螺旋槳邊緣氣流在地面反彈後重新捲入旋翼吸力面，形成環狀回流渦，引發強烈的低頻氣流脈動與機身「踩在彈簧墊上」的無規則彈跳（Ground Bouncing）。
+2. **不對稱氣墊側傾（Asymmetric Tip-over）**：若起飛時稍微歪斜，一側旋翼先進入地面效應產生更大升力，會瞬間放大側翻力矩，導致機身直接在地面打滾炸槳。
+
+#### 3. 為什麼 `HoverThrustLearner` 必須嚴格設置 `z > 0.40m` 學習門檻？
+專案原始碼中，自適應懸停推力學習器位於 [`ac_attitude_control.hpp#L324-L342`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/include/ardupilot_drone_core/ac_attitude_control.hpp#L324-L342)：
+```cpp
+// 僅在空中準穩態懸停條件下更新估測值
+if (z > 0.40 &&
+    std::abs(vz) < 0.15 &&
+    std::abs(az) < 0.50 &&
+    std::abs(roll) < 0.18 &&
+    std::abs(pitch) < 0.18)
+{
+    double alpha = dt / (tau_ + dt);
+    double instant_hover_est = applied_vertical_thrust - (mass_est * az);
+    ...
+    learned_hover_ += alpha * (instant_hover_est - learned_hover_);
+}
+```
+
+**若將 `z > 0.40` 條件移除，會引發什麼致命災難？**
+- **模型污染連鎖反應 (Parameter Contamination Cascade)**：
+  若在離地 $z = 0.20\text{m}$ 處允許學習器更新，學習器會發現「只要 $5.5\text{ N}$ 就能維持垂直平衡」，並誤以為整架無人機非常輕或螺旋槳效率奇高，因而將基準懸停推力 $T_{\text{hover}}$ 線上調低至 $5.5\text{ N}$。
+- **脫離地效瞬間的斷崖式下墜 (Out-of-Ground-Effect Stall)**：
+  當無人機隨後爬升超過 $0.40\text{m}$ 進入自由空域（OGE）時，地效氣墊瞬間消失，維持懸停重力所需的真實推力回到 $mg = 6.86\text{ N}$。但控制器此時仍採用污染後的 $5.5\text{ N}$ 基準，垂直前饋推力出現 $1.36\text{ N}$ 的巨大虧空！垂直 PID 積分器根本來不及補充，飛機會在空中瞬間失速下墜，猛烈砸回地面！
+- **結論**：設定 `z > 0.40m`（超過 $4R$ 邊界層）是徹底隔離地面效應氣動干擾、保證自由空間推力學習絕對純淨的唯一可靠工程防線。
+
+#### 4. `AP_SpoolStateMachine` 與地面保護防線的深層協同
+- **軟啟動狀態機隔離**：在 [`ac_attitude_control.hpp#L238-L289`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/include/ardupilot_drone_core/ac_attitude_control.hpp#L238-L289) 中，馬達經歷 `SHUT_DOWN -> SPIN_WHEN_ARMED -> SPOOLING_UP -> THROTTLE_UNLIMITED` 的平滑過渡，在地面怠速時嚴格限制在 `MOT_SPIN_MIN`（約 $0.03\text{N}$），消除地面大推力紊流起旋。
+- **上層起飛接地死區保護**：[`mission_planner.py#L609-L633`](file:///D:/uav_ros_ncu/src/drone_mission_planner/drone_mission_planner/mission_planner.py#L609-L633) 實施 $z < 0.15\text{m}$ 地面保護：鎖定水平原點、傾角強行歸零、清空速度積分器，並透過平滑斜坡 $z_{\text{ref}}(t)$ 推進，徹底消除衝出地面效應時的姿態擾動與階躍震盪！
+

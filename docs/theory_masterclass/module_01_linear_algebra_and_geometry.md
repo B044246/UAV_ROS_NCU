@@ -63,7 +63,7 @@ $$\begin{bmatrix} \dot{\phi} \\ \dot{\theta} \\ \dot{\psi} \end{bmatrix} = \begi
 如果已知無人機航向角為 $\psi$（Yaw），從機體系速度 $[v_x^B, v_y^B]^T$ 轉為世界系速度 $[v_x^W, v_y^W]^T$ 的旋轉矩陣 $R_z(\psi)$ 為：
 $$\begin{bmatrix} v_x^W \\ v_y^W \end{bmatrix} = \begin{bmatrix} \cos\psi & -\sin\psi \\ \sin\psi & \cos\psi \end{bmatrix} \begin{bmatrix} v_x^B \\ v_y^B \end{bmatrix}$$
 
-這正是 `mission_planner.py` 第 195~201 行的真實代碼：
+這正是 [`mission_planner.py#L458`](file:///D:/uav_ros_ncu/src/drone_mission_planner/drone_mission_planner/mission_planner.py#L453-L460) 的真實代碼：
 ```python
 raw_world_vx = raw_vx_body * cos_y - raw_vy_body * sin_y
 raw_world_vy = raw_vx_body * sin_y + raw_vy_body * cos_y
@@ -94,6 +94,45 @@ $$v' = q \otimes v \otimes q^*$$
 無人機陀螺儀（Gyroscope）量測到機體角速度向量 $\vec{\omega} = [p, q, r]^T$ 時，四元數的動態演化方程為：
 $$\dot{q} = \frac{1}{2} q \otimes \begin{bmatrix} 0 \\ \vec{\omega} \end{bmatrix} = \frac{1}{2} \begin{bmatrix} -x & -y & -z \\ w & -z & y \\ z & w & -x \\ -y & x & w \end{bmatrix} \begin{bmatrix} p \\ q \\ r \end{bmatrix}$$
 這行公式就是所有現代無人機飛控在 200Hz ~ 1000Hz 進行姿態積分時的核心！
+
+---
+
+### 3.3 傾斜-扭轉分解 (Tilt-Twist Separation: 推力向量與航向旋轉的幾何解耦)
+
+在四軸無人機姿態控制中，直接使用李群 $SO(3)$ 上的「測地線四元數誤差 (Naive Geodesic Quaternion Error)」存在著隱蔽且致命的動力學缺陷。
+
+#### 1. 樸素測地線四元數誤差的病態耦合 (The Pathology of Naive Quaternion Error)
+設機體當前四元數為 $q$，期望姿態四元數為 $q_{\text{des}}$。傳統控制理論直接定義姿態誤差四元數為：
+$$q_e = q^* \otimes q_{\text{des}} = [q_{e,w}, \vec{e}_{v}^T]^T$$
+其對應的李代數旋轉向量誤差為 $\vec{\theta}_e = 2 \text{vec}(q_e) = 2 \vec{e}_v$。
+若直接將此誤差饋入三軸 PID 控制器：
+$$\vec{\tau} = K_p \vec{\theta}_e + K_d (\vec{\omega}_{\text{des}} - \vec{\omega})$$
+**在多旋翼飛行器上會發生災難性後果！**
+- **物理非對稱性**：四旋翼無人機的垂直推力向量 $\vec{T} = T \vec{z}_B$ 永遠綁定在機體 $Z$ 軸上。改變 Roll/Pitch 是「傾斜推力向量（Tilt）」，直接影響無人機在三維空間的水平加速度與垂直升力；而改變 Yaw 僅僅是「繞推力向量自轉（Twist）」，完全不改變空間合外力方向！
+- **病態幾何現象**：當操作員下達一個急劇的 $180^\circ$ 偏航指令時，在 $SO(3)$ 超球面上的「最短路徑（Geodesic Path）」會誘使機身傾斜翻滾！因為三維空間中繞任意對角軸旋轉可能比單純純航向旋轉在測地線度量下「更短」，導致無人機在劇烈轉向時產生劇烈的非預期側傾（Spurious Tilt），垂直升力分量瞬間暴跌，造成掉高甚至失控炸機！
+
+#### 2. Tilt-Twist 李代數嚴謹分解定理
+為了解決此一病態現象，頂尖工業飛控（ArduPilot / PX4）採用 **Tilt-Twist 姿態幾何分解法**，將姿態流形 $SO(3)$ 解構為單位二維球面 $S^2$（推力向量傾斜流形）與一維圓周 $S^1$（航向旋轉群）：
+$$q = q_{\text{tilt}} \otimes q_{\text{twist}}$$
+
+- **步驟 1：萃取推力向量在世界慣性系的投影**  
+  設世界垂直軸為 $\vec{e}_z = [0, 0, 1]^T$。當前機體天頂軸在世界系的向量為：
+  $$\vec{v}_b = R(q) \vec{e}_z = \begin{bmatrix} 2(q_x q_z + q_w q_y) \\ 2(q_y q_z - q_w q_x) \\ q_w^2 - q_x^2 - q_y^2 + q_z^2 \end{bmatrix}$$
+- **步驟 2：建構純傾斜四元數 $q_{\text{tilt}}$**  
+  傾斜旋轉是將 $\vec{e}_z$ 旋轉至 $\vec{v}_b$ 的最短弧旋轉，其旋轉軸垂直於兩者平面 $\vec{u}_{\text{tilt}} = \frac{\vec{e}_z \times \vec{v}_b}{\|\vec{e}_z \times \vec{v}_b\|}$，旋轉角 $\cos\theta_{\text{tilt}} = \vec{e}_z \cdot \vec{v}_b$。利用半角公式封閉解為：
+  $$q_{\text{tilt}} = \frac{1}{\sqrt{2(1 + \vec{e}_z \cdot \vec{v}_b)}} \begin{bmatrix} 1 + \vec{e}_z \cdot \vec{v}_b \\ -\vec{v}_{b,y} \\ \vec{v}_{b,x} \\ 0 \end{bmatrix}$$
+- **步驟 3：反解純扭轉（航向）四元數 $q_{\text{twist}}$**  
+  由群乘法性質，航向四元數嚴格約束於機體 $Z$ 軸：
+  $$q_{\text{twist}} = q_{\text{tilt}}^* \otimes q = \begin{bmatrix} \cos(\psi / 2) \\ 0 \\ 0 \\ \sin(\psi / 2) \end{bmatrix}$$
+
+#### 3. 兩階段控制與混控優先權防護 (Two-Stage Decoupled Control)
+透過 Tilt-Twist 分解，控制迴圈被拆分為兩個幾何獨立的階段：
+1. **第一階段（推力傾角主導）**：由外環位置/速度控制器計算出的期望加速度向量 $\vec{a}_{\text{des}}$，直接解析解算出推力傾斜向量 $\vec{z}_{B,\text{des}}$，完全不受當前航向誤差干擾。
+2. **第二階段（航向平滑跟隨）**：航向角速度獨立運算，絕不倒灌至推力向量傾斜軸。
+
+在專案代碼中：
+- [`mission_planner.py#L793-L825`](file:///D:/uav_ros_ncu/src/drone_mission_planner/drone_mission_planner/mission_planner.py#L793-L825) 先將期望加速度透過機體航向投影解算出獨立的 `raw_pitch` 與 `raw_roll`，航向鎖定則由步驟 6 的 `target_yaw` 獨立閉環控制。
+- [`ac_attitude_control.hpp#L137-L236`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/include/ardupilot_drone_core/ac_attitude_control.hpp#L137-L236) 中的 `AP_MotorsMatrix` 動態混控，徹底實施「姿態優先於偏航（Roll/Pitch Priority over Yaw）」，在馬達推力達到上限時優先犧牲扭轉力矩（Twist），從物理上百分之百保障推力向量傾斜角（Tilt）與垂直升力的絕對穩定！
 
 ---
 

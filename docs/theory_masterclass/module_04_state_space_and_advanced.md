@@ -90,6 +90,72 @@ graph TD
 
 ---
 
+### 11.3 ArduPilot EKF3 24 維誤差狀態卡爾曼濾波 (ES-EKF) 與健康度診斷
+
+在航太與工業無人機領域，直接使用「全狀態卡爾曼濾波 (Total-State EKF)」會面臨四元數四維協方差奇異、非線性泰勒展開截斷誤差大等難題。ArduPilot 全面採用了現代機器人學中最頂尖的 **誤差狀態卡爾曼濾波 (Error-State Kalman Filter, ES-EKF)** 架構。
+
+#### 1. 為什麼要使用 ES-EKF（間接卡爾曼濾波）？
+ES-EKF 將無人機系統狀態拆解為兩部分：
+$$\mathbf{x}_{\text{true}} = \hat{\mathbf{x}} \oplus \delta\mathbf{x}$$
+1. **標稱名義狀態 (Nominal State, $\hat{\mathbf{x}}$)**：以 200Hz ~ 400Hz 的 IMU 高頻速率，直接將高動態非線性運動學微分方程積分推進。
+2. **誤差狀態 (Error State, $\delta\mathbf{x}$)**：只代表「真實值與估計值之間的微小偏差」。由於誤差量始終在零點 $\mathbf{0}$ 附近波動，高階非線性項 $\mathcal{O}(\|\delta\mathbf{x}\|^2)$ 自然衰減為極小量，這使得一階線性化動態矩陣 $F$ 極其精準，且絕無奇異點！
+3. **姿態四元數的最小化表示**：名義姿態使用 4 維單位四元數 $\hat{q}$ 描述，而姿態誤差則使用純三維旋轉向量 $\delta\boldsymbol{\theta} = [\delta\phi, \delta\theta, \delta\psi]^T \in \mathbb{R}^3$ 描述（$\delta q \approx [1, \frac{1}{2}\delta\boldsymbol{\theta}^T]^T$），徹底消除了四元數協方差矩陣降秩奇異的世紀難題！
+
+#### 2. ArduPilot EKF3 24 維全狀態向量展開
+ArduPilot 的 EKF3 核心維護著多達 24 個狀態變數，涵蓋從運動學到感測器微觀物理零偏的全方位估計：
+$$\delta\mathbf{x} = \begin{bmatrix}
+\delta\boldsymbol{\theta}_{3 \times 1} & \text{(1~3: 三軸姿態角度誤差 Roll, Pitch, Yaw)} \\
+\delta\mathbf{v}_{3 \times 1} & \text{(4~6: 北東地 NED 三軸世界速度誤差 } v_N, v_E, v_D\text{)} \\
+\delta\mathbf{p}_{3 \times 1} & \text{(7~9: 北東地 NED 三軸世界位置誤差 } p_N, p_E, p_D\text{)} \\
+\delta\mathbf{b}_{g, 3 \times 1} & \text{(10~12: 三軸陀螺儀動態零偏誤差 Gyro Biases } b_{gx}, b_{gy}, b_{gz}\text{)} \\
+\delta\mathbf{b}_{a, 3 \times 1} & \text{(13~15: 三軸加速度計動態零偏誤差 Accel Biases } b_{ax}, b_{ay}, b_{az}\text{)} \\
+\delta\mathbf{m}_{E, 3 \times 1} & \text{(16~18: 地球磁場 NED 參考分量誤差 } B_N, B_E, B_D\text{)} \\
+\delta\mathbf{m}_{B, 3 \times 1} & \text{(19~21: 機體殘餘軟鐵/硬鐵動態磁干擾偏差 } m_{Bx}, m_{By}, m_{Bz}\text{)} \\
+\delta\mathbf{w}_{2 \times 1} & \text{(22~23: 二維水平常規風場速度 Wind Velocity } w_N, w_E\text{)} \\
+\delta s_{\text{terrain}} & \text{(24: 地形跟隨對地高度/雷達測高縮放係數偏差)}
+\end{bmatrix}^T \in \mathbb{R}^{24}$$
+
+#### 3. 連續時間誤差動態傳播方程 (Continuous-Time Error Dynamics)
+在兩次感測器更新之間，誤差協方差矩陣 $P$ 依照連續李代數動力學微分矩陣 $F_c$ 演化：
+$$\dot{P} = F_c P + P F_c^T + Q_c$$
+其中核心狀態轉移物理方程為：
+1. **姿態誤差演化**：
+   $$\dot{\delta\boldsymbol{\theta}} = -[\hat{\boldsymbol{\omega}}_\times] \delta\boldsymbol{\theta} - \delta\mathbf{b}_g - \mathbf{w}_g$$
+2. **速度誤差演化（重力與加速度投影耦合）**：
+   $$\dot{\delta\mathbf{v}} = -R(\hat{q}) [\hat{\mathbf{a}}_\times] \delta\boldsymbol{\theta} - R(\hat{q}) \delta\mathbf{b}_a - R(\hat{q}) \mathbf{w}_a$$
+   注意項 $-R(\hat{q}) [\hat{\mathbf{a}}_\times] \delta\boldsymbol{\theta}$！當姿態估計存在微小傾斜 $\delta\boldsymbol{\theta}$ 時，螺旋槳推力與重力會瞬間投射出偽加速度，直接驅動速度誤差發散！EKF 就是透過這項交叉耦合，利用加速度計反向修正姿態零偏。
+3. **位置誤差演化**：
+   $$\dot{\delta\mathbf{p}} = \delta\mathbf{v}$$
+
+#### 4. MAVLink `EKF_STATUS_REPORT` 診斷位元遮罩與安全閘門
+在專案中，ROS 2 節點如何確保底層 EKF3 處於健康收斂狀態？
+ArduPilot 透過 MAVLink 週期性發布 `#193 EKF_STATUS_REPORT`，其核心欄位 `flags` 定義了精密的診斷位元遮罩（Bitmask）：
+
+| 位元值 (Hex / Dec) | 旗標名稱 | 意義說明 | 本專案安全要求 |
+| :--- | :--- | :--- | :--- |
+| **`0x01` (1)** | `EKF_ATTITUDE` | 姿態四元數與角速度估計已完全收斂 | **必須為 1 (True)** |
+| **`0x02` (2)** | `EKF_VELOCITY_HORIZ` | 水平 (North/East) 速度估計有效 | 建議有效 |
+| **`0x04` (4)** | `EKF_VELOCITY_VERT` | 垂直 (Down) 速度估計有效 | **垂直通道滿足其一** |
+| **`0x08` (8)** | `EKF_POS_HORIZ_REL` | 水平相對原點位置估測有效 | 巡航輔助 |
+| **`0x10` (16)** | `EKF_POS_HORIZ_ABS` | 水平絕對經緯度坐標估測有效 | GPS 定位輔助 |
+| **`0x20` (32)** | `EKF_POS_VERT_ABS` | 垂直絕對高度估測有效 (氣壓/測距儀) | **垂直通道滿足其一** |
+| **`0x80` (128)** | `EKF_CONST_POS_MODE` | 恆定位置模式 (所有外部導航丟失，已失效) | **嚴格禁止 (必須為 0)** |
+| **`0x400` (1024)** | `EKF_UNINITIALIZED` | EKF 內部濾波器尚未初始化完成 | **嚴格禁止 (必須為 0)** |
+
+專案在 [`ardupilot_mavlink_bridge.py#L196-L213`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/scripts/ardupilot_mavlink_bridge.py#L196-L213) 中嚴格封裝了診斷邏輯：
+```python
+@staticmethod
+def evaluate_ekf_health(flags: int) -> bool:
+    attitude_ok = bool(flags & 0x01)
+    vert_ok = bool(flags & 0x20) or bool(flags & 0x04)
+    const_pos_mode = bool(flags & 0x80)
+    uninitialized = bool(flags & 0x400)
+    return attitude_ok and vert_ok and (not const_pos_mode) and (not uninitialized)
+```
+只有在此函數傳回 `True` 時，ROS 2 網橋才會向 `/ardupilot/ekf_healthy` 發布 `True`，上層 `mission_planner.py` 才獲准執行自主起飛、巡航與返航，徹底扼殺帶病起飛與 EKF 發散墜機的風險！
+
+---
+
 ## 第 12 講：Minimum Snap 軌跡平滑演算法
 
 ### 12.1 為什麼一般路徑點導航飛行會一頓一頓的？
