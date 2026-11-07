@@ -29,7 +29,7 @@ from rcl_interfaces.msg import SetParametersResult
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import BatteryState
-from std_msgs.msg import String, Bool
+from std_msgs.msg import Float64, String, Bool
 
 try:
     from pymavlink import mavutil
@@ -77,6 +77,9 @@ class ArduPilotMavlinkBridge(Node):
         self.declare_parameter('max_total_thrust_n', 16.0)
         self.declare_parameter('battery_comp_enabled', True)
         self.declare_parameter('nominal_voltage', 16.0)
+        self.declare_parameter('battery_warn_voltage', 14.2)
+        self.declare_parameter('battery_crit_voltage', 13.6)
+        self.declare_parameter('auto_rtl_on_critical_battery', True)
 
         self.port = str(self.get_parameter('port').value).strip()
         self.baud = int(self.get_parameter('baud').value)
@@ -94,6 +97,9 @@ class ArduPilotMavlinkBridge(Node):
         self.max_total_thrust_n = float(self.get_parameter('max_total_thrust_n').value)
         self.battery_comp_enabled = bool(self.get_parameter('battery_comp_enabled').value)
         self.nominal_voltage = float(self.get_parameter('nominal_voltage').value)
+        self.battery_warn_voltage = float(self.get_parameter('battery_warn_voltage').value)
+        self.battery_crit_voltage = float(self.get_parameter('battery_crit_voltage').value)
+        self.auto_rtl_on_crit = bool(self.get_parameter('auto_rtl_on_critical_battery').value)
 
         # 解析實體串口與網路連線 URI (注意：pymavlink 對實體串口必須傳入純裝置路徑如 /dev/ttyACM0 與 baud，不可加 :921600 否則會被誤判為 UDP host:port)
         self.device_or_url, self.baud, self.is_serial, self.fcu_url = self._resolve_endpoint(
@@ -108,6 +114,8 @@ class ArduPilotMavlinkBridge(Node):
         self.battery_pub = self.create_publisher(BatteryState, '/battery_state', 10)
         self.mode_pub = self.create_publisher(String, '/flight_mode', 10)
         self.armed_pub = self.create_publisher(Bool, '/ardupilot/armed_state', 10)
+        self.spool_pub = self.create_publisher(String, '/ardupilot/spool_state', 10)
+        self.ekf_pub = self.create_publisher(Bool, '/ardupilot/ekf_healthy', 10)
         self.status_pub = self.create_publisher(String, '/ardupilot/status', 10)
 
         # ROS 2 訂閱者
@@ -121,6 +129,8 @@ class ArduPilotMavlinkBridge(Node):
             String, '/ardupilot/cmd_mode', self.mode_cmd_callback, 10)
         self.arm_sub = self.create_subscription(
             Bool, '/ardupilot/cmd_arm', self.arm_cmd_callback, 10)
+        self.hover_learn_sub = self.create_subscription(
+            Float64, '/ardupilot/learned_hover_thrust', self.learned_hover_callback, 10)
 
         # 狀態內部變數
         self.mav_conn = None
@@ -130,6 +140,11 @@ class ArduPilotMavlinkBridge(Node):
         self.last_heartbeat_time = 0.0
         self.last_cmd_vel_time = 0.0
         self.battery_voltage = 0.0
+        self.battery_alert_state = "OK"
+        self.ekf_flags = 0
+        self.ekf_healthy = True
+        self.gps_fix_type = 0
+        self.gps_satellites = 0
         self._waiting_serial_logged = False
 
         # EKF3 狀態緩存 (ENU 座標系)
@@ -178,6 +193,41 @@ class ArduPilotMavlinkBridge(Node):
             return target, baud, True, f"{target}:{baud}"
         return target, baud, False, target
 
+    @staticmethod
+    def evaluate_ekf_health(flags: int) -> bool:
+        """
+        評估 ArduPilot EKF_STATUS_REPORT 旗標健康度：
+        bit 0 (1): EKF_ATTITUDE
+        bit 1 (2): EKF_VELOCITY_HORIZ
+        bit 2 (4): EKF_VELOCITY_VERT
+        bit 3 (8): EKF_POS_HORIZ_REL
+        bit 4 (16): EKF_POS_HORIZ_ABS
+        bit 5 (32): EKF_POS_VERT_ABS
+        bit 7 (128): EKF_CONST_POS_MODE (若為 1 代表無有效水平速度/位置估測)
+        bit 10 (1024): EKF_UNINITIALIZED (若為 1 代表 EKF 尚未完成初始化)
+        """
+        attitude_ok = bool(flags & 0x01)
+        vert_ok = bool(flags & 0x20) or bool(flags & 0x04)
+        const_pos_mode = bool(flags & 0x80)
+        uninitialized = bool(flags & 0x400)
+        return attitude_ok and vert_ok and (not const_pos_mode) and (not uninitialized)
+
+    def evaluate_battery_alert(self, voltage: float) -> str:
+        """評估電池電壓兩階段安全警報：OK / LOW_WARN / CRITICAL_RTL"""
+        if voltage <= 5.0:
+            return "NO_BAT"
+        if voltage <= self.battery_crit_voltage:
+            return "CRITICAL_RTL"
+        if voltage <= self.battery_warn_voltage:
+            return "LOW_WARN"
+        return "OK"
+
+    def learned_hover_callback(self, msg: Float64):
+        """同步線上學習之懸停推力基準值 (N)"""
+        val = float(msg.data)
+        if math.isfinite(val) and 4.0 <= val <= 12.0:
+            self.hover_thrust_n = val
+
     def _on_parameter_change(self, params):
         for param in params:
             if param.name == 'control_mode':
@@ -192,6 +242,12 @@ class ArduPilotMavlinkBridge(Node):
                 self.battery_comp_enabled = bool(param.value)
             elif param.name == 'nominal_voltage':
                 self.nominal_voltage = float(param.value)
+            elif param.name == 'battery_warn_voltage':
+                self.battery_warn_voltage = float(param.value)
+            elif param.name == 'battery_crit_voltage':
+                self.battery_crit_voltage = float(param.value)
+            elif param.name == 'auto_rtl_on_critical_battery':
+                self.auto_rtl_on_crit = bool(param.value)
         return SetParametersResult(successful=True, reason="MAVLink bridge parameters updated")
 
     def connect_mavlink(self):
@@ -243,14 +299,19 @@ class ArduPilotMavlinkBridge(Node):
                 mavutil.mavlink.MAV_DATA_STREAM_EXTENDED_STATUS,
                 self.rate_ext, 1
             )
-            # 原始感測器資料 (RAW_SENSORS)
+            # 原始感測器資料與 EKF 狀態 (RAW_SENSORS / EXTRA3)
             self.mav_conn.mav.request_data_stream_send(
                 target_sys, target_comp,
                 mavutil.mavlink.MAV_DATA_STREAM_RAW_SENSORS,
                 self.rate_ext, 1
             )
+            self.mav_conn.mav.request_data_stream_send(
+                target_sys, target_comp,
+                mavutil.mavlink.MAV_DATA_STREAM_EXTRA3,
+                self.rate_ext, 1
+            )
             self.get_logger().info(
-                f"📡 已發送資料串流請求: 姿態={self.rate_att}Hz, 位置={self.rate_pos}Hz, 電量狀態={self.rate_ext}Hz"
+                f"📡 已發送資料串流請求: 姿態={self.rate_att}Hz, 位置={self.rate_pos}Hz, 電量/EKF={self.rate_ext}Hz"
             )
         except Exception as e:
             self.get_logger().warn(f"⚠️ 請求 MAVLink 資料串流時發生異常: {e}")
@@ -510,7 +571,7 @@ class ArduPilotMavlinkBridge(Node):
                     self.current_mode = new_mode
                     self.get_logger().info(f"✈️ 飛控模式變更為: {self.current_mode}")
 
-                # 發布模式、解鎖與狀態話題
+                # 發布模式、解鎖、Spool 狀態與綜合健康度話題
                 mode_msg = String()
                 mode_msg.data = self.current_mode
                 self.mode_pub.publish(mode_msg)
@@ -519,8 +580,25 @@ class ArduPilotMavlinkBridge(Node):
                 armed_msg.data = self.is_armed
                 self.armed_pub.publish(armed_msg)
 
+                spool_msg = String()
+                if not self.is_armed:
+                    spool_msg.data = "SHUT_DOWN"
+                elif self.enu_z > 0.20:
+                    spool_msg.data = "THROTTLE_UNLIMITED"
+                else:
+                    spool_msg.data = "SPIN_WHEN_ARMED"
+                self.spool_pub.publish(spool_msg)
+
+                ekf_msg = Bool()
+                ekf_msg.data = self.ekf_healthy
+                self.ekf_pub.publish(ekf_msg)
+
                 status_msg = String()
-                status_msg.data = f"CONNECTED|MODE:{self.current_mode}|ARMED:{self.is_armed}"
+                status_msg.data = (
+                    f"CONNECTED|MODE:{self.current_mode}|ARMED:{self.is_armed}"
+                    f"|EKF_OK:{self.ekf_healthy}|GPS_FIX:{self.gps_fix_type}"
+                    f"|SATS:{self.gps_satellites}|BAT:{self.battery_alert_state}"
+                )
                 self.status_pub.publish(status_msg)
 
                 # 首次連線成功時觸發設定
@@ -550,6 +628,17 @@ class ArduPilotMavlinkBridge(Node):
                 self.yaw_rate = float(-msg.yawspeed)
                 self.publish_odom()
 
+            elif mtype == 'EKF_STATUS_REPORT':
+                self.ekf_flags = int(msg.flags)
+                self.ekf_healthy = self.evaluate_ekf_health(self.ekf_flags)
+                ekf_msg = Bool()
+                ekf_msg.data = self.ekf_healthy
+                self.ekf_pub.publish(ekf_msg)
+
+            elif mtype == 'GPS_RAW_INT':
+                self.gps_fix_type = int(msg.fix_type)
+                self.gps_satellites = int(msg.satellites_visible)
+
             elif mtype == 'SYS_STATUS':
                 # 電壓 (mV -> V), 電流 (cA -> A), 剩餘百分比
                 bat = BatteryState()
@@ -559,6 +648,19 @@ class ArduPilotMavlinkBridge(Node):
                 bat.percentage = float(msg.battery_remaining) / 100.0 if msg.battery_remaining != -1 else 1.0
                 bat.present = True
                 self.battery_voltage = bat.voltage
+                prev_alert = self.battery_alert_state
+                self.battery_alert_state = self.evaluate_battery_alert(self.battery_voltage)
+                if self.battery_alert_state != prev_alert and self.battery_alert_state in ("LOW_WARN", "CRITICAL_RTL"):
+                    self.get_logger().warn(
+                        f"🔋 [Battery Failsafe] 電壓狀態警報: {self.battery_alert_state} ({self.battery_voltage:.2f}V)"
+                    )
+                    if (
+                        self.battery_alert_state == "CRITICAL_RTL"
+                        and self.auto_rtl_on_crit
+                        and self.is_armed
+                        and self.current_mode != "RTL"
+                    ):
+                        self.set_arducopter_mode('RTL')
                 self.battery_pub.publish(bat)
 
     def publish_odom(self):
@@ -604,3 +706,4 @@ def main(args=None):
 
 if __name__ == '__main__':
     main()
+

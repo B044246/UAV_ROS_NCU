@@ -67,6 +67,12 @@ def generate_launch_description():
         description='CAUTION: Automatically ARM and takeoff upon connection (Bench test must keep FALSE)'
     )
 
+    control_mode_arg = DeclareLaunchArgument(
+        'control_mode',
+        default_value='velocity',
+        description='Control mode for XiangDa H7V1: velocity (400Hz EKF3 GUIDED velocity loop) or attitude'
+    )
+
     # 1. 翔大 H7V1 MAVLink 雙向通訊橋接節點
     mavlink_bridge_node = Node(
         package='ardupilot_drone_core',
@@ -79,6 +85,7 @@ def generate_launch_description():
             'odom_topic': '/odom',
             'takeoff_altitude': LaunchConfiguration('takeoff_altitude'),
             'auto_arm_and_takeoff': LaunchConfiguration('auto_arm_and_takeoff'),
+            'control_mode': LaunchConfiguration('control_mode'),
             'stream_rate_attitude': 50,
             'stream_rate_position': 50,
             'stream_rate_extra': 10
@@ -109,6 +116,10 @@ def generate_launch_description():
         package='drone_mission_planner',
         executable='mission_planner',
         name='mission_planner',
+        parameters=[{
+            'takeoff_altitude': LaunchConfiguration('takeoff_altitude'),
+            'control_mode': LaunchConfiguration('control_mode'),
+        }],
         output='screen',
         condition=IfCondition(LaunchConfiguration('launch_mission'))
     )
@@ -122,8 +133,10 @@ def generate_launch_description():
         launch_mission_arg,
         takeoff_altitude_arg,
         auto_arm_arg,
+        control_mode_arg,
         mavlink_bridge_node,
         dashboard_node,
         teleop_node,
         mission_planner_node
     ])
+

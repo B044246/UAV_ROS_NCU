@@ -148,6 +148,21 @@ public:
         return p_out + integrator_ + d_out + ff_out;
     }
 
+    /**
+     * @brief 計算角速度內環 PID 輸出並疊加角加速度前饋 (Angular Acceleration Feedforward: k_aff * alpha_target)
+     */
+    double update_with_accel_ff(
+        double target_rate,
+        double measured_rate,
+        double dt,
+        bool limit_integrator = false,
+        double target_ang_accel = 0.0,
+        double k_aff = 0.0)
+    {
+        double base_out = update_all(target_rate, measured_rate, dt, limit_integrator);
+        return base_out + (k_aff * target_ang_accel);
+    }
+
 private:
     double kp_;
     double ki_;
@@ -162,6 +177,174 @@ private:
     double derivative_filtered_ = 0.0;
     double prev_measurement_ = 0.0;
     bool initialized_ = false;
+};
+
+/**
+ * @brief ArduPilot AP_Motors::SpoolState 五態馬達軟啟動與減速狀態機
+ * 
+ * 完整對標 ArduCopter 官方馬達狀態機，防止解鎖瞬間全出力爆衝或觸地停槳過猛：
+ * 0. SHUT_DOWN          : 已上鎖斷電 (0.0 N)
+ * 1. SPIN_WHEN_ARMED    : 已解鎖地面怠速待命 (輸出 mot_spin_armed 怠速推力)
+ * 2. SPOOLING_UP        : 軟啟動線性爬升斜坡 (0 -> 1.0，耗時 spool_up_time 秒)
+ * 3. THROTTLE_UNLIMITED : 正常飛行完全控制狀態 (envelope = 1.0)
+ * 4. SPOOLING_DOWN      : 降落/收油門平滑減速斜坡 (1.0 -> 0.0)
+ */
+enum class MotorSpoolState : int {
+    SHUT_DOWN = 0,
+    SPIN_WHEN_ARMED = 1,
+    SPOOLING_UP = 2,
+    THROTTLE_UNLIMITED = 3,
+    SPOOLING_DOWN = 4
+};
+
+inline const char* spool_state_to_string(MotorSpoolState state) {
+    switch (state) {
+        case MotorSpoolState::SHUT_DOWN: return "SHUT_DOWN";
+        case MotorSpoolState::SPIN_WHEN_ARMED: return "SPIN_WHEN_ARMED";
+        case MotorSpoolState::SPOOLING_UP: return "SPOOLING_UP";
+        case MotorSpoolState::THROTTLE_UNLIMITED: return "THROTTLE_UNLIMITED";
+        case MotorSpoolState::SPOOLING_DOWN: return "SPOOLING_DOWN";
+        default: return "UNKNOWN";
+    }
+}
+
+class AP_SpoolStateMachine {
+public:
+    AP_SpoolStateMachine(double spool_up_time = 0.5, double spool_down_time = 0.3)
+        : spool_up_time_(std::max(0.05, spool_up_time)),
+          spool_down_time_(std::max(0.05, spool_down_time)) {}
+
+    void set_times(double spool_up_time, double spool_down_time = 0.3) {
+        spool_up_time_ = std::max(0.05, spool_up_time);
+        spool_down_time_ = std::max(0.05, spool_down_time);
+    }
+
+    void reset() {
+        state_ = MotorSpoolState::SHUT_DOWN;
+        spool_progress_ = 0.0;
+    }
+
+    MotorSpoolState get_state() const { return state_; }
+    double get_progress() const { return spool_progress_; }
+
+    /**
+     * @brief 更新馬達軟啟動狀態機並回傳推力包絡線比例 [0.0 ~ 1.0]
+     * @param armed         是否已安全解鎖
+     * @param throttle_req  上層是否請求有效起飛/飛行推力 (target_thrust > mot_spin_min)
+     * @param dt            控制週期 (s)
+     * @param instant_ready 若為 true，解鎖且請求推力時直接進入 THROTTLE_UNLIMITED (供快速步階測試)
+     */
+    MotorSpoolState update(bool armed, bool throttle_req, double dt, bool instant_ready = false) {
+        if (!armed) {
+            state_ = MotorSpoolState::SHUT_DOWN;
+            spool_progress_ = 0.0;
+            return state_;
+        }
+
+        if (instant_ready && throttle_req) {
+            state_ = MotorSpoolState::THROTTLE_UNLIMITED;
+            spool_progress_ = 1.0;
+            return state_;
+        }
+
+        if (throttle_req) {
+            if (state_ == MotorSpoolState::SHUT_DOWN ||
+                state_ == MotorSpoolState::SPIN_WHEN_ARMED ||
+                state_ == MotorSpoolState::SPOOLING_DOWN)
+            {
+                state_ = MotorSpoolState::SPOOLING_UP;
+            }
+            if (state_ == MotorSpoolState::SPOOLING_UP) {
+                spool_progress_ += dt / spool_up_time_;
+                if (spool_progress_ >= 1.0) {
+                    spool_progress_ = 1.0;
+                    state_ = MotorSpoolState::THROTTLE_UNLIMITED;
+                }
+            }
+        } else {
+            if (state_ == MotorSpoolState::THROTTLE_UNLIMITED ||
+                state_ == MotorSpoolState::SPOOLING_UP)
+            {
+                state_ = MotorSpoolState::SPOOLING_DOWN;
+            }
+            if (state_ == MotorSpoolState::SPOOLING_DOWN) {
+                spool_progress_ -= dt / spool_down_time_;
+                if (spool_progress_ <= 0.0) {
+                    spool_progress_ = 0.0;
+                    state_ = MotorSpoolState::SPIN_WHEN_ARMED;
+                }
+            } else {
+                spool_progress_ = 0.0;
+                state_ = MotorSpoolState::SPIN_WHEN_ARMED;
+            }
+        }
+        return state_;
+    }
+
+private:
+    double spool_up_time_ = 0.5;
+    double spool_down_time_ = 0.3;
+    double spool_progress_ = 0.0;
+    MotorSpoolState state_ = MotorSpoolState::SHUT_DOWN;
+};
+
+/**
+ * @brief ArduCopter MOT_THST_HOVER_LEARN 線上自適應懸停推力學習器
+ * 
+ * 當無人機處於空中準穩態懸停 (|vz| < 0.15 m/s, |az| < 0.5 m/s^2, |roll/pitch| < 10 deg, z > 0.4 m) 時，
+ * 透過一階低通濾波器線上估測真實所需的基礎懸停總推力 F_hover_est，自動補償載重增減與氣動差異。
+ */
+class HoverThrustLearner {
+public:
+    HoverThrustLearner(double nominal_hover_thrust = 6.86, double time_constant_sec = 4.0)
+        : nominal_hover_(nominal_hover_thrust),
+          learned_hover_(nominal_hover_thrust),
+          tau_(std::max(0.5, time_constant_sec)) {}
+
+    void reset(double nominal_hover_thrust) {
+        nominal_hover_ = nominal_hover_thrust;
+        learned_hover_ = nominal_hover_thrust;
+    }
+
+    double get_learned_hover_thrust() const { return learned_hover_; }
+
+    double update(
+        double applied_vertical_thrust,
+        double vz,
+        double az,
+        double roll,
+        double pitch,
+        double z,
+        double dt,
+        bool enabled = true)
+    {
+        if (!enabled || dt <= 0.0 || dt > 0.5) {
+            return learned_hover_;
+        }
+        // 僅在空中準穩態懸停條件下更新估測值
+        if (z > 0.40 &&
+            std::abs(vz) < 0.15 &&
+            std::abs(az) < 0.50 &&
+            std::abs(roll) < 0.18 &&
+            std::abs(pitch) < 0.18)
+        {
+            double alpha = dt / (tau_ + dt);
+            // 由當前垂直分力與殘餘垂直加速度推算等效懸停重力推力
+            double mass_est = nominal_hover_ / 9.80665;
+            double instant_hover_est = applied_vertical_thrust - (mass_est * az);
+            double min_bound = nominal_hover_ * 0.75;
+            double max_bound = nominal_hover_ * 1.35;
+            instant_hover_est = std::clamp(instant_hover_est, min_bound, max_bound);
+            learned_hover_ += alpha * (instant_hover_est - learned_hover_);
+            learned_hover_ = std::clamp(learned_hover_, min_bound, max_bound);
+        }
+        return learned_hover_;
+    }
+
+private:
+    double nominal_hover_ = 6.86;
+    double learned_hover_ = 6.86;
+    double tau_ = 4.0;
 };
 
 /**
@@ -281,3 +464,4 @@ public:
 }  // namespace ardupilot_core
 
 #endif  // ARDUPILOT_DRONE_CORE__AC_ATTITUDE_CONTROL_HPP_
+

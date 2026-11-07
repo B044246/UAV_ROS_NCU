@@ -2,7 +2,7 @@
 import rclpy
 from rclpy.node import Node
 from nav_msgs.msg import Odometry
-from std_msgs.msg import Float64MultiArray, String
+from std_msgs.msg import Float64MultiArray, String, Bool
 from geometry_msgs.msg import Twist
 import math
 import sys
@@ -16,8 +16,9 @@ class DroneTeleopHUD(Node):
     def __init__(self):
         super().__init__('teleop_keyboard')
 
-        # 1. 發布鍵盤遙控指令給導航規劃大腦
+        # 1. 發布鍵盤遙控指令給導航規劃大腦與緊急斷電/解鎖通道
         self.cmd_pub = self.create_publisher(Twist, '/teleop_cmd', 10)
+        self.arm_pub = self.create_publisher(Bool, '/ardupilot/cmd_arm', 10)
 
         # 2. 訂閱真實里程計 (高度、速度、四元數姿態)
         self.odom_sub = self.create_subscription(
@@ -35,9 +36,15 @@ class DroneTeleopHUD(Node):
         self.sensor_sub = self.create_subscription(
             Float64MultiArray, '/drone/spatial_sensors', self.sensor_callback, 10)
 
-        # 6. 訂閱上層 8-態 FSM 狀態
+        # 6. 訂閱上層 8-態 FSM 狀態、馬達解鎖/Spool狀態與 L1 導航誤差指標
         self.fsm_sub = self.create_subscription(
             String, '/drone/flight_state', self.fsm_callback, 10)
+        self.armed_sub = self.create_subscription(
+            Bool, '/ardupilot/armed_state', self.armed_callback, 10)
+        self.spool_sub = self.create_subscription(
+            String, '/ardupilot/spool_state', self.spool_callback, 10)
+        self.nav_sub = self.create_subscription(
+            Float64MultiArray, '/drone/nav_metrics', self.nav_callback, 10)
 
         # 狀態變數 (Odom)
         self.x = 0.0
@@ -62,6 +69,11 @@ class DroneTeleopHUD(Node):
         self.rth_mode = False          # 一鍵返航模式旗標
         self.landing_mode = False      # 平滑垂直降落模式旗標
         self.fsm_state = "STANDBY"     # 上層 8-態 FSM 狀態
+        self.is_armed = True           # 馬達安全解鎖狀態
+        self.spool_state = "THROTTLE_UNLIMITED"
+        self.wp_idx = 0
+        self.dist_to_target = 0.0
+        self.cross_track_error = 0.0
         self.home_x = 0.0              # 起飛原點 X
         self.home_y = 0.0              # 起飛原點 Y
         self.last_key_action = "無 (定點懸停待命)"
@@ -89,6 +101,18 @@ class DroneTeleopHUD(Node):
 
     def fsm_callback(self, msg: String):
         self.fsm_state = msg.data
+
+    def armed_callback(self, msg: Bool):
+        self.is_armed = bool(msg.data)
+
+    def spool_callback(self, msg: String):
+        self.spool_state = msg.data
+
+    def nav_callback(self, msg: Float64MultiArray):
+        if len(msg.data) >= 3:
+            self.wp_idx = int(round(msg.data[0]))
+            self.dist_to_target = float(msg.data[1])
+            self.cross_track_error = float(msg.data[2])
 
     def odom_callback(self, msg: Odometry):
         pos = msg.pose.pose.position
@@ -202,6 +226,8 @@ class DroneTeleopHUD(Node):
                         keys.append('M')
                     elif b in [ord('l'), ord('L')]:
                         keys.append('L')
+                    elif b in [ord('k'), ord('K')]:
+                        keys.append('K')
                     elif b in [ord(' '), ord('x'), ord('X')]:
                         keys.append('SPACE')
         return keys
@@ -266,14 +292,14 @@ class DroneTeleopHUD(Node):
                 self.target_vy = 0.0
                 self.last_key_action = "🏠 一鍵返航起飛點 (Return-To-Home) [H]"
 
-            # 6. 自主空間巡航模式切換 (P 開啟巡航 / M 切回手動 / L 垂直降落)
+            # 6. 自主空間巡航模式切換 (P 開啟巡航 / M 切回手動 / L 垂直降落 / K 緊急上鎖/解鎖)
             elif key == 'P':
                 self.patrol_mode = True
                 self.rth_mode = False
                 self.landing_mode = False
                 self.target_vx = 0.0
                 self.target_vy = 0.0
-                self.last_key_action = "🤖 開啟自主範圍巡航探索模式 [P]"
+                self.last_key_action = "🤖 開啟自主範圍巡航探索模式 (L1 航跡導引) [P]"
             elif key == 'L':
                 self.landing_mode = True
                 self.patrol_mode = False
@@ -282,6 +308,18 @@ class DroneTeleopHUD(Node):
                 self.target_vy = 0.0
                 self.target_yaw_rate_deg = 0.0
                 self.last_key_action = "🛬 啟動平滑垂直降落模式 (Smooth Landing) [L]"
+            elif key == 'K':
+                self.is_armed = not self.is_armed
+                arm_msg = Bool()
+                arm_msg.data = self.is_armed
+                self.arm_pub.publish(arm_msg)
+                self.target_vx = 0.0
+                self.target_vy = 0.0
+                self.last_key_action = (
+                    "⚡ 重新安全解鎖馬達 (ARMED) [K]"
+                    if self.is_armed
+                    else "🚨 緊急斷電上鎖馬達 (KILL / DISARMED) [K]"
+                )
             elif key == 'M':
                 self.patrol_mode = False
                 self.rth_mode = False
@@ -345,7 +383,7 @@ class DroneTeleopHUD(Node):
         elif self.rth_mode or self.fsm_state == "RTH":
             flight_state = f"🏠 RETURNING HOME (一鍵返航中 | 距起點 {dist_home:.2f}m)"
         elif self.patrol_mode or self.fsm_state == "PATROL":
-            flight_state = "🤖 AUTONOMOUS BOUNDED PATROL (自主範圍巡航中)"
+            flight_state = f"🤖 AUTONOMOUS PATROL (航點 #{self.wp_idx} | XTE={self.cross_track_error:.2f}m)"
         elif target_speed < 0.05 and horiz_speed < 0.08 and abs(self.z - self.target_z) < 0.15:
             flight_state = "LOCKED HOVER (定點定高鎖定懸停)"
         elif target_speed < 0.05 and horiz_speed >= 0.08:
@@ -357,7 +395,8 @@ class DroneTeleopHUD(Node):
         else:
             flight_state = "NAVIGATING (手動巡航移動中)"
 
-        output.append(f" 📡 系統狀態: {status_color}{flight_state}\033[0m  |  FSM: \033[1;35m{self.fsm_state}\033[0m  |  Odom: \033[1;33m{int(self.odom_freq):3d} Hz\033[0m")
+        arm_badge = "\033[1;32mARMED\033[0m" if self.is_armed else "\033[1;31mDISARMED\033[0m"
+        output.append(f" 📡 系統狀態: {status_color}{flight_state}\033[0m  |  FSM: \033[1;35m{self.fsm_state}\033[0m  |  {arm_badge} ({self.spool_state})  |  Odom: \033[1;33m{int(self.odom_freq):3d} Hz\033[0m")
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
 
         # 1. 空間位置與高度狀態
@@ -427,7 +466,7 @@ class DroneTeleopHUD(Node):
         output.append(f"  最新操作動作 : \033[1;32;40m {self.last_key_action} \033[0m")
         output.append(f"  前進/側向指令: Vx={self.target_vx:+.2f} m/s, Vy={self.target_vy:+.2f} m/s | Alt={self.target_z:.1f} m")
         output.append("  \033[1;37m[W/S/A/D]\033[0m: 前後左右速度  |  \033[1;37m[R/F]\033[0m: 升降  |  \033[1;37m[Q/E]\033[0m: 偏航轉向")
-        output.append("  \033[1;35m[H]\033[0m: 返航(RTH) | \033[1;32m[P]\033[0m: 巡航 | \033[1;36m[L]\033[0m: 平滑降落 | \033[1;33m[M]\033[0m: 手動 | \033[1;31m[Space]\033[0m: 急停")
+        output.append("  \033[1;35m[H]\033[0m: 返航(RTH) | \033[1;32m[P]\033[0m: 巡航 | \033[1;36m[L]\033[0m: 降落 | \033[1;33m[M]\033[0m: 手動 | \033[1;31m[K]\033[0m: 斷電/解鎖 | \033[1;31m[Space]\033[0m: 急停")
         output.append("\033[1;36m========================================================================\033[0m")
 
         sys.stdout.write("\r" + "\n\r".join(output) + "\r\n")
@@ -454,3 +493,4 @@ def main(args=None):
 
 if __name__ == '__main__':
     main()
+

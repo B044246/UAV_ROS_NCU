@@ -43,6 +43,12 @@ class TelemetryDashboard(Node):
             String, '/drone/flight_state', self.fsm_callback, 10)
         self.armed_sub = self.create_subscription(
             Bool, '/ardupilot/armed_state', self.armed_callback, 10)
+        self.spool_sub = self.create_subscription(
+            String, '/ardupilot/spool_state', self.spool_callback, 10)
+        self.sat_sub = self.create_subscription(
+            Float64MultiArray, '/ardupilot/saturation_flags', self.sat_callback, 10)
+        self.nav_sub = self.create_subscription(
+            Float64MultiArray, '/drone/nav_metrics', self.nav_callback, 10)
 
         # 電量與模式狀態變數
         self.has_battery = False
@@ -52,6 +58,15 @@ class TelemetryDashboard(Node):
         self.flight_mode_str = "STANDBY"
         self.fsm_state_str = "STANDBY"
         self.is_armed = True
+        self.spool_state_str = "THROTTLE_UNLIMITED"
+        self.learned_hover_thrust = 6.86
+        self.limit_rp = False
+        self.limit_yaw = False
+        self.wp_idx = 0
+        self.dist_to_target = 0.0
+        self.cross_track_error = 0.0
+        self.wind_acc_x = 0.0
+        self.wind_acc_y = 0.0
 
         # 狀態變數
         self.spatial_distances = [2.0, 2.0, 2.0, 2.0, 0.8, 2.0]
@@ -109,6 +124,24 @@ class TelemetryDashboard(Node):
 
     def armed_callback(self, msg: Bool):
         self.is_armed = bool(msg.data)
+
+    def spool_callback(self, msg: String):
+        self.spool_state_str = msg.data
+
+    def sat_callback(self, msg: Float64MultiArray):
+        if len(msg.data) >= 3:
+            self.limit_rp = bool(msg.data[0] > 0.5)
+            self.limit_yaw = bool(msg.data[1] > 0.5)
+        if len(msg.data) >= 9:
+            self.learned_hover_thrust = float(msg.data[8])
+
+    def nav_callback(self, msg: Float64MultiArray):
+        if len(msg.data) >= 5:
+            self.wp_idx = int(round(msg.data[0]))
+            self.dist_to_target = float(msg.data[1])
+            self.cross_track_error = float(msg.data[2])
+            self.wind_acc_x = float(msg.data[3])
+            self.wind_acc_y = float(msg.data[4])
 
     def odom_callback(self, msg: Odometry):
         pos = msg.pose.pose.position
@@ -225,7 +258,7 @@ class TelemetryDashboard(Node):
         elif self.is_rth or self.fsm_state_str == "RTH":
             flight_state = f"🏠 RETURNING HOME (一鍵返航中 | 距起點 {dist_home:.2f}m)"
         elif self.is_patrol or self.fsm_state_str == "PATROL":
-            flight_state = "🤖 AUTONOMOUS PATROL (自主巡航中)"
+            flight_state = f"🤖 AUTONOMOUS PATROL (航點 #{self.wp_idx} | XTE={self.cross_track_error:.2f}m)"
         elif abs(self.z - self.target_z) < 0.15 and abs(self.vz) < 0.1:
             flight_state = "STEADY HOVER (定高懸停中)"
         elif self.vz > 0.1:
@@ -235,6 +268,7 @@ class TelemetryDashboard(Node):
 
         arm_badge = "\033[1;32mARMED\033[0m" if self.is_armed else "\033[1;31mDISARMED\033[0m"
         output.append(f" 📡 系統狀態: {status_color}{flight_state}\033[0m | FSM: \033[1;35m{self.fsm_state_str}\033[0m | {arm_badge} | Odom: \033[1;33m{int(self.odom_freq):3d} Hz\033[0m")
+        output.append(f" ⚙️  馬達狀態: \033[1;36m{self.spool_state_str}\033[0m | 導航誤差: 距目標 \033[1;33m{self.dist_to_target:.2f}m\033[0m (L1 XTE=\033[1;32m{self.cross_track_error:.2f}m\033[0m) | 風場補償: ({self.wind_acc_x:+.2f}, {self.wind_acc_y:+.2f}) m/s²")
         
         # 若有實體電池資料，顯示即時電量儀表
         if self.has_battery:
@@ -284,8 +318,8 @@ class TelemetryDashboard(Node):
             bar = self.progress_bar(t, max_val=4.0, length=18)
             output.append(f"  {name} : \033[1;32m{t:5.2f} N\033[0m | \033[1;37m{rpm:5d} RPM\033[0m {bar}")
 
-        twr = total_thrust / 6.86 if self.has_odom else 0.0
-        output.append(f"  總推力合計 : \033[1;32m{total_thrust:6.2f} N\033[0m (推重比 TWR: \033[1;33m{twr:4.2f}\033[0m / 懸停需 6.86 N)")
+        twr = total_thrust / max(1.0, self.learned_hover_thrust) if self.has_odom else 0.0
+        output.append(f"  總推力合計 : \033[1;32m{total_thrust:6.2f} N\033[0m (推重比 TWR: \033[1;33m{twr:4.2f}\033[0m / 線上學習懸停推力 {self.learned_hover_thrust:.2f} N)")
         output.append("\033[1;36m========================================================================\033[0m")
         output.append("\033[0;37m 按 Ctrl + C 即可退出儀表板監控\033[0m\n")
 
@@ -307,3 +341,4 @@ def main(args=None):
 
 if __name__ == '__main__':
     main()
+

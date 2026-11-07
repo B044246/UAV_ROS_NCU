@@ -175,20 +175,24 @@ ros2 launch drone_description hardware_h7v1.launch.py port:=/dev/ttyUSB0 baud:=9
 | **左右平移 (Vy)** | **`A`** 或 **`←`**（左移 +0.3m/s）<br>**`D`** 或 **`→`**（右移 -0.3m/s） | 左右平移定速巡航，側向接近邊界 (<0.6m) 自動柔性制動煞停 |
 | **高度升降 (Altitude)** | **`R`**（上升）<br>**`F`**（下降） | 每次按鍵微調目標高度 **±0.2 公尺**（約束於 0.5m ~ 5.8m 安全高度內） |
 | **轉向偏航 (Yaw)** | **`Q`**（左轉逆時針）<br>**`E`**（右轉順時針） | 每次按鍵微調偏航角速度 **±15°/s**（上限 ±45°/s） |
-| **🏠 一鍵返航 (RTH)** | **`H`** | **一鍵返航！** 無人機自動從空中任意位置自主導航飛回起飛原點，並於 Home 點精準定點懸停 |
-| **🤖 開啟自主巡航模式** | **`P`** | **一鍵開啟自主範圍巡航探索！** 無人機將自動在安全邊界內巡航導航多個空間航點 |
+| **🏠 一鍵返航 (RTH)** | **`H`** | **一鍵 L1 航跡返航！** 無人機自動從空中任意位置沿直線航段導航飛回起飛原點，並於 Home 點精準定點懸停 |
+| **🤖 開啟自主巡航模式** | **`P`** | **一鍵開啟 L1 幾何航跡巡航！** 無人機自動在安全邊界內沿航段巡航 5 個三維航點（含橫向誤差 XTE 修正與機頭前瞻對齊） |
+| **🛬 平滑垂直降落 (LAND)** | **`L`** | **原地鎖定垂直緩降！** 立即鎖定當前水平座標並煞停水平速度，以 -0.4m/s 垂直降落並於觸地時自動切斷推力 |
+| **⚡ 緊急斷電 / 重解鎖** | **`K`** | **緊急馬達斷電 / 重新安全解鎖開關！** 直接向 `/ardupilot/cmd_arm` 發送上鎖 (`SHUT_DOWN`) 或重解鎖指令 |
 | **🎮 切回手動遙控模式** | **`M`** | 切換回手動速度遙控模式 |
 | **🛑 一鍵急停煞車定點** | **`Space (空白鍵)`** 或 **`X`** | **煞車！** 速度瞬間歸零，並鎖定當前 GPS/里程計座標原地定點定高懸停 |
 | **退出遙控** | **`Ctrl + C`** | 安全恢復終端機原始設定並關閉 |
 
 ---
 
-## 自動化飛行驗證腳本 (Automated Test Scripts)
+## 自動化飛行驗證腳本與技術手冊 (Automated Test Scripts & Manuals)
 
+- **全棧單元與閉環整合驗證 (Round 1 + Round 2)**：`python3 verify_boost_stack.py`
 - **自動化起飛與懸停平穩性測試**：`bash run_flight_test.sh`
-- **自動化空間感知與邊界巡航移動測試**：`bash run_patrol_test.sh`
+- **自動化空間感知與 L1 邊界巡航測試**：`bash run_patrol_test.sh`
 - **自動化一鍵返航 (RTH) 閉環導航測試**：`bash run_rth_test.sh`
-- **獨立即時遙測儀表板 (僅監看數值與空間雷達)**：`bash show_telemetry.sh`
+- **獨立即時遙測儀表板 (監看 8-態 FSM、SpoolState、XTE 與空間雷達)**：`bash show_telemetry.sh`
+- **完整技術與操作報告書**：[`docs/01_manuals/boost_full_stack_manual.md`](file:///D:/uav_ros_ncu/docs/01_manuals/boost_full_stack_manual.md) | [`docs/00_index.md`](file:///D:/uav_ros_ncu/docs/00_index.md)
 
 ---
 

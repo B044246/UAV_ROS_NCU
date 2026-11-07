@@ -4,14 +4,19 @@ import math
 import rclpy
 from rclpy.node import Node
 from nav_msgs.msg import Odometry
+from std_msgs.msg import String, Float64MultiArray
 from geometry_msgs.msg import Twist
 
 class RTHVerifier(Node):
     def __init__(self):
         super().__init__('rth_verifier')
         self.odom_sub = self.create_subscription(Odometry, '/odom', self.odom_cb, 10)
+        self.fsm_sub = self.create_subscription(String, '/drone/flight_state', self.fsm_cb, 10)
+        self.nav_sub = self.create_subscription(Float64MultiArray, '/drone/nav_metrics', self.nav_cb, 10)
         self.cmd_pub = self.create_publisher(Twist, '/teleop_cmd', 10)
         self.latest_odom = None
+        self.fsm_state = "UNKNOWN"
+        self.xte = 0.0
         self.home_x = None
         self.home_y = None
 
@@ -21,11 +26,18 @@ class RTHVerifier(Node):
             self.home_x = msg.pose.pose.position.x
             self.home_y = msg.pose.pose.position.y
 
+    def fsm_cb(self, msg):
+        self.fsm_state = msg.data
+
+    def nav_cb(self, msg):
+        if len(msg.data) >= 3:
+            self.xte = float(msg.data[2])
+
 def main():
     rclpy.init()
     node = RTHVerifier()
 
-    print("[RTH Verifier] Starting Return-To-Home automated verification test...")
+    print("[RTH Verifier] Starting Return-To-Home automated verification test (L1 Path Following)...")
     start_time = time.time()
     phase = "TAKEOFF"
     phase_start = time.time()
@@ -75,7 +87,11 @@ def main():
 
             dist_to_home = math.hypot(pos.x - node.home_x, pos.y - node.home_y)
             speed = math.hypot(vel.x, vel.y)
-            print(f"[RTH Returning] Current Pos: ({pos.x:+.2f}, {pos.y:+.2f}, {pos.z:.2f}) | Dist to Home: {dist_to_home:.2f}m | Horiz Vel: {speed:.2f}m/s", flush=True)
+            print(
+                f"[RTH Returning] FSM={node.fsm_state} XTE={node.xte:.2f}m | "
+                f"Pos: ({pos.x:+.2f}, {pos.y:+.2f}, {pos.z:.2f}) | Dist to Home: {dist_to_home:.2f}m | Horiz Vel: {speed:.2f}m/s",
+                flush=True
+            )
 
             if dist_to_home < 0.25 and speed < 0.15:
                 print(f"\n>>> SUCCESS: Drone accurately returned to Home! Dist = {dist_to_home:.3f}m (< 0.25m target) <<<")
@@ -106,3 +122,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+

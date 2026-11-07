@@ -19,6 +19,7 @@ ardupilot_flight_controller:
     ATC_RAT_RLL_D: 0.015      # 滾轉角速度微分增益 (抑制過衝震盪)
     ATC_RAT_RLL_IMAX: 0.4     # 滾轉積分抗飽和上限 (N·m)
     ATC_RAT_RLL_FLTD: 20.0    # 微分項 PT1 低通濾波器截止頻率 (Hz)
+    ATC_RAT_RLL_AFF: 0.008    # 目標角加速度前饋增益 (N·m/(rad/s^2)，消除轉子慣性相位延遲)
 
     # 2. Pitch Rate PID (俯仰角速度內環)
     ATC_RAT_PIT_P: 0.45       # 俯仰角速度比例增益
@@ -26,6 +27,7 @@ ardupilot_flight_controller:
     ATC_RAT_PIT_D: 0.015      # 俯仰角速度微分增益
     ATC_RAT_PIT_IMAX: 0.4     # 俯仰積分抗飽和上限 (N·m)
     ATC_RAT_PIT_FLTD: 20.0    # 微分項 PT1 低通濾波器截止頻率 (Hz)
+    ATC_RAT_PIT_AFF: 0.008    # 目標角加速度前饋增益 (N·m/(rad/s^2))
 
     # 3. Yaw Rate PID (偏航角速度內環)
     ATC_RAT_YAW_P: 0.65       # 偏航角速度比例增益
@@ -35,13 +37,17 @@ ardupilot_flight_controller:
     ATC_RAT_YAW_FLTE: 5.0     # 偏航誤差低通濾波截止頻率 (Hz)
 
     # =====================================================================
-    # ArduCopter AP_MotorsMatrix 電機混控與動力限制參數
+    # ArduCopter AP_MotorsMatrix 電機混控、五態 SpoolState 與線上懸停推力學習參數
     # =====================================================================
     MOT_THST_HOVER: 6.86      # 懸停基準總推力 (N, 0.70kg * 9.81m/s^2)
+    MOT_HOVER_LEARN: true     # 啟用線上自適應懸停推力學習器 (HoverThrustLearner)
     MOT_MAX_THRUST: 4.0       # 單顆馬達最大推力上限 (N)
     MOT_YAW_HEADROOM: 0.25    # 偏航力矩優先度餘量 (優先保護 Roll/Pitch 不失控翻車)
     MOT_THST_HEADROOM: 0.85   # 基礎油門上限比例 (預留 15% 推力餘裕供 Roll/Pitch 姿態控制)
     MOT_SPIN_MIN: 0.05        # 解鎖後最低保底怠速推力 (N, 防止空中停槳鎖死)
+    MOT_SPIN_ARM: 0.03        # SPIN_WHEN_ARMED 地面怠速推力 (N)
+    MOT_SPOOL_TIME: 0.40      # SPOOLING_UP 馬達軟啟動斜坡時間 (s)
     MOT_SLEW_ALPHA: 0.40      # 電調/轉子慣性一階平滑係數
     AUTO_ARM_ON_START: true   # 模擬器啟動時預設自動解鎖 (可透過 /ardupilot/cmd_arm 隨時上鎖斷電)
+
 
