@@ -14,7 +14,7 @@
    - 不要要求使用者為例行程式碼實作、檔案清理或文檔整理進行繁複的預審流程。接收到指令後直接採取行動、執行驗證並彙報成果。
 
 2. **Docs-as-Code 知識歸檔規範 (Strict Documentation Architecture)**：
-   若需記錄、整理或更新任何架構理論、硬體接線或常見問題，必須依循既有之 `docs/` 分類存放，並同步維護 [`docs/00_index.md`](file:///D:/uav_ros_ncu/docs/00_index.md)：
+   若需記錄、整理或更新任何架構理論、硬體接線或常見問題，必須依循既有之 `docs/` 分類存放，並同步維護 [`docs/00_index.md`](docs/00_index.md)：
    - **實作與硬體手冊** ➡️ `docs/01_manuals/`（如 ArkLab HJ743 接線、MAVLink 參數檔設定、全棧優化操作手冊）。
    - **答辯會議與速查** ➡️ `docs/02_meeting_and_qa/`（如教授報告重點、口試問答解析、考前速查表、參考論文與源碼映射）。
    - **環境配置與故障排查** ➡️ `docs/03_troubleshooting/`（如 Docker/WSL2/GPU 渲染黑屏排查）。
@@ -52,14 +52,14 @@ flowchart LR
 ```
 
 ### 關鍵程式碼實作對應：
-- **第 1 階 & 第 2 階**：[`src/drone_mission_planner/drone_mission_planner/mission_planner.py`](file:///D:/uav_ros_ncu/src/drone_mission_planner/drone_mission_planner/mission_planner.py)
+- **第 1 階 & 第 2 階**：[`src/drone_mission_planner/drone_mission_planner/mission_planner.py`](src/drone_mission_planner/drone_mission_planner/mission_planner.py)
   - 嚴格遵守 ROS REP 103 座標系規範：世界座標為 ENU（東-北-天），機體坐標為 Forward-Left-Up (+X 前、+Y 左、+Z 上）。
   - Gazebo `/odom` 線速度在機體系，轉世界系速度需乘 $R_z(+\psi)$；期望加速度轉機體需乘 $R_z(-\psi)$。
   - 高度推力計算必須涵蓋重力補償 $mg$、垂直 PID 輸出與傾角餘弦除法補償 $\frac{1}{\cos\phi\cos\theta}$（安全下限保護值為 0.85）。
-- **第 3 階 & 第 4 階**：[`src/ardupilot_drone_core/include/ardupilot_drone_core/ac_attitude_control.hpp`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/include/ardupilot_drone_core/ac_attitude_control.hpp)
+- **第 3 階 & 第 4 階**：[`src/ardupilot_drone_core/include/ardupilot_drone_core/ac_attitude_control.hpp`](src/ardupilot_drone_core/include/ardupilot_drone_core/ac_attitude_control.hpp)
   - 外環角誤差平滑轉換採用 ArduPilot 原生 `sqrt_controller`，依轉折半徑 $d_{\text{lin}} = \frac{\alpha_{\max}}{K_{p,\text{ang}}^2}$ 進行線性與平方根減速切換。
   - 內環 200Hz 角速度控制器採用 `AC_PID`，內含目標值/測量值前饋、微分低通濾波（PT1 20Hz）以及姿態優先飽和抗纏卷（Anti-Windup）。
-- **下位機實機通訊**：[`src/ardupilot_drone_core/scripts/ardupilot_mavlink_bridge.py`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/scripts/ardupilot_mavlink_bridge.py)
+- **下位機實機通訊**：[`src/ardupilot_drone_core/scripts/ardupilot_mavlink_bridge.py`](src/ardupilot_drone_core/scripts/ardupilot_mavlink_bridge.py)
   - 翔大 ArkLab HJ743 飛控板串口通訊波特率固定為 `921600`，實體連線透過 `/dev/ttyACM0` 或 TELEM1。
 
 ---
