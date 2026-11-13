@@ -429,17 +429,17 @@ cd D:\uav_ros_ncu
 
 ---
 
-## 4.2 實體無人機 (ArkLab HJ743) 安全桌面測試與首飛 SOP
+## 4.2 實體無人機 (翔大 H7V1 `SDMODELH7V1` / ArkLab HJ743) 安全桌面測試與首飛 SOP
 
 > ⚠️ **【實驗室第一鐵律：生命安全最高警規】**  
 > **凡在室內、桌面上進行任何通訊連線、代碼燒錄、調參或解鎖測試，必須 100% 拆除所有螺旋槳（Props OFF）！**  
 > 碳纖維與尼龍螺旋槳在 10,000 RPM 轉速下相當於高速旋轉的旋轉刀片，絕不可心存僥倖！
 
 ### 步驟 1：硬體接線確認
-1. **飛控供電**：使用專用 5.3V 電源模組（PMU）由電池供電，或由 Type-C USB 插入飛控板 `USB` 埠。
+1. **飛控供電**：桌面裸板測試可直接由 **Type-C USB** 插入飛控板 `USB` (`SERIAL0`) 埠；全機測試則由 2S~8S 電池經 4-in-1 ESC 排線 (`B+` / `CUR`) 供電。
 2. **機載電腦通訊線**：
    * 若使用 Type-C 連接機載電腦（樹莓派/Jetson/筆電）：隨插即用虛擬串口 `/dev/ttyACM0`。
-   * 若使用 TELEM1（JST-GH 6-Pin 串口）：機載電腦 TX 接飛控 RX、RX 接飛控 TX、**GND 必須共地連接**。鮑率設定為 **921,600 bps**。
+   * 若使用硬體 UART（翔大 H7V1 為 **`SERIAL1` (`USART1 TX1/RX1`)** 或備用 `SERIAL3` (`USART3 TX3/RX3`)；切勿使用內部藍牙佔用的 `SERIAL2`）：機載電腦 TX 接飛控 RX、RX 接飛控 TX、**GND 必須共地連接**。鮑率設定為 **921,600 bps**。
 
 ### 步驟 2：串口權限配置（Linux 機載電腦）
 在終端機輸入：
@@ -450,23 +450,23 @@ sudo usermod -a -G dialout $USER
 ls -l /dev/ttyACM* /dev/ttyUSB*
 ```
 
-### 步驟 3：一鍵啟動 ArkLab HJ743 實機 Launch 檔
+### 步驟 3：一鍵啟動 翔大 H7V1 (`hardware_h7v1.launch.py`) 實機 Launch 檔
 在機載電腦執行：
 ```bash
-ros2 launch drone_description hardware_hj743.launch.py \
+ros2 launch drone_description hardware_h7v1.launch.py \
     port:=/dev/ttyACM0 \
     baud:=921600 \
     control_mode:=velocity \
     launch_dashboard:=true
 ```
-* **亮點說明**：此 Launch 檔**完全移除了 Gazebo 虛擬模擬引擎**，零 CPU 負擔。它會啟動 `ardupilot_mavlink_bridge.py` 節點，以 921,600 bps 高速與 STM32H743 通訊，並彈出即時實體遙測儀表板。
+* **亮點說明**：此 Launch 檔**完全移除了 Gazebo 虛擬模擬引擎**，零 CPU 負擔。它會啟動 `ardupilot_mavlink_bridge.py` 節點，以 921,600 bps 高速與翔大 H7V1 (`SDMODELH7V1`) 通訊，並彈出即時實體遙測儀表板。
 
 ### 步驟 4：MAVLink 參數核對與 EKF3 健康度檢查
 觀察終端輸出與儀表板：
-1. **心跳確認**：終端顯示 `✅ 成功收到 ArkLab HJ743 MAVLink 心跳包 (Type=2, Autopilot=3)`。
+1. **心跳確認**：終端顯示 `✅ 已成功連線至 翔大 H7V1 (SDMODELH7V1) / ArduPilot！(System ID: 1)`。
 2. **EKF3 健康度位元遮罩**：
-   飛控發布的 `EKF_STATUS_REPORT` 中，必須確認姿態標誌（`0x01`）與垂直位置標誌（`0x20`）收斂完成，儀表板顯示 `EKF: HEALTHY`。
-3. **電池電壓監控**：確認 3S 電池電壓 $\ge 11.4\text{V}$（或 4S 電池 $\ge 15.2\text{V}$），未觸發低電壓警報。
+   飛控發布的 `EKF_STATUS_REPORT` 中，確認姿態與垂直/水平位置收斂完成，儀表板顯示 `EKF_OK`。
+3. **電池電壓監控**：若僅插 USB Type-C 裸板測試，儀表板自動識別 `USB Type-C 供電 / 未接動力電池 (NO_BAT)` 且不誤觸發返航；若接實體電池，確認 3S 電壓 $\ge 11.4\text{V}$ 或 4S 電壓 $\ge 15.2\text{V}$。
 
 ### 步驟 5：桌面無槳解鎖與馬達轉向測試
 1. 將實體遙控器開關切至 `GUIDED` 飛行模式。

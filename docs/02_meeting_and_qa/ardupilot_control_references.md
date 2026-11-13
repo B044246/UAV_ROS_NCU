@@ -1,7 +1,7 @@
 # 📚 ArduPilot 底層多旋翼控制系統權威資料來源與文獻手冊 (Official References & Literature Guide)
 
 > **專案名稱**：`UAV_ROS_NCU`（國立中央大學無人機自主飛控與空間感知專題）  
-> **目標硬體**：台灣方舟科技 **ArkLab HJ743** / **翔大 H7V1**（STM32H743VIT6, 480MHz, 雙 IMU 冗餘, ArduCopter 4.4+）與 Gazebo Harmonic 200Hz SITL 雙軌架構  
+> **目標硬體**：台灣翔大模型 **SDMODEL H7V1 (`SDMODELH7V1`)**（STM32H743 @ 480MHz, BMI270 + BMP280, 128MB Flash）/ 台灣方舟科技 **ArkLab HJ743** 與 Gazebo Harmonic 200Hz SITL 雙軌架構  
 > **文件定位**：本文件完整收錄 `UAV_ROS_NCU` 底層飛控核心（`src/ardupilot_drone_core`）所依循之 **ArduPilot 官方開源原始碼路徑**、**官方開發者手冊**、**首席架構師研討會講座**、**真實同行評審學術論文**，以及與本專案 C++ 代碼之百分之百精確映射。適合撰寫專題論文、技術報告與會議答辯時作為嚴謹引證依據。
 
 ---

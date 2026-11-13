@@ -46,11 +46,11 @@ graph TD
     end
 
     subgraph 模式 B：翔大 H7V1 實機對接 ["模式 B：翔大 H7V1 實體飛控對接 (hardware_h7v1.launch.py)"]
-        BR["MAVLink 通訊橋節點<br/><code>ardupilot_mavlink_bridge.py</code><br/>• 50Hz 高頻推流請求<br/>• ENU <=> NED 雙向座標換算<br/>• 斷線心跳看門狗保護"]
-        H7["翔大 H7V1 飛控板 (STM32H7)<br/>• ArduCopter 4.4+ 韌體<br/>• 雙 IMU EKF3 卡爾曼濾波<br/>• 400Hz 姿態角速度環<br/>• DShot 電調馬達混控<br/>• 實體遙控失控保護 (RC Failsafe)"]
+        BR["MAVLink 通訊橋節點<br/><code>ardupilot_mavlink_bridge.py</code><br/>• 50Hz 高頻推流請求<br/>• ENU <=> NED 與機體 FLU 座標換算<br/>• 斷線心跳看門狗與 EKF3 安全閘門"]
+        H7["翔大 H7V1 飛控板 (SDMODELH7V1)<br/>• STM32H743 (480MHz) + 128MB Flash<br/>• 板載單顆 BMI270 IMU + BMP280 氣壓計<br/>• 400Hz 姿態角速度環 + EKF3 濾波<br/>• DShot 電調馬達混控 (FRAME_TYPE=12)<br/>• 實體遙控失控保護 (RC Failsafe)"]
         
-        MP -.->|/cmd_attitude & /teleop_cmd| BR
-        BR <===>|MAVLink v2 (921,600 bps)<br/>/dev/ttyACM0 或 TELEM1| H7
+        MP -.->|/cmd_vel & /cmd_attitude & /teleop_cmd| BR
+        BR <===>|MAVLink v2 (921,600 bps)<br/>/dev/ttyACM0 或 SERIAL1 (USART1)| H7
         BR -->|/odom (50Hz)| MP
         BR -->|/odom (50Hz)| HUD
         BR -->|/battery_state| HUD
@@ -116,15 +116,15 @@ ArduPilot 採用**平方根非線性控制器**：
 
 ### 1. 通訊架構與推流規格
 - **協定**：MAVLink v2（具備訊息簽名校驗與擴展封包長度）。
-- **實體介面**：UART / Type-C USB 虛擬串口，鮑率固定為 **921,600 bps**。
+- **實體介面**：Type-C USB 虛擬串口 (`SERIAL0`) 或硬體 UART (`SERIAL1` `USART1 TX1/RX1`)，鮑率固定為 **921,600 bps**。
 - **主動推流機制 (Stream Rates Request)**：
-  上位機連線成功後，立即發送 `MAV_CMD_SET_MESSAGE_INTERVAL`，強制飛控定頻推流：
+  上位機連線成功後，立即發送 `request_data_stream_send`，強制飛控定頻推流：
   - `EXTRA1`（姿態與角速度）：**50Hz**
   - `POSITION`（局部里程計與速度）：**50Hz**
-  - `EXTENDED_STATUS`（電量與飛控狀態）：**10Hz**
+  - `EXTENDED_STATUS` / `EXTRA3`（電量、系統狀態與 EKF3 健康度）：**10Hz**
 
 ### 2. 座標系轉換嚴格對照 (REP 103 vs 航空 NED)
-上位機 ROS 2 採用機器人學 **ENU (東-北-天)** 座標系；飛控板 ArduPilot 採用航空界 **NED (北-東-地)** 座標系：
+上位機 ROS 2 採用機器人學 **ENU (東-北-天)** 座標系（且 `/odom` 線速度位於機體 **FLU** 座標系）；飛控板 ArduPilot 採用航空界 **NED (北-東-地)** 座標系：
 
 | 物理量 | ROS 2 上位機 (ENU) | 飛控板 ArduPilot (NED) | 雙向轉換公式 |
 | :--- | :--- | :--- | :--- |
@@ -139,14 +139,14 @@ ArduPilot 採用**平方根非線性控制器**：
 
 ## 五、 模擬控制 vs 實體硬體控制全面對比
 
-| 比較維度 | 模式 A：Gazebo 物理模擬環境 | 模式 B：翔大 H7V1 實機對接環境 |
+| 比較維度 | 模式 A：Gazebo 物理模擬環境 | 模式 B：翔大 H7V1 (`SDMODELH7V1`) 實機對接環境 |
 | :--- | :--- | :--- |
 | **啟動腳本** | `ros2 launch drone_description sim.launch.py` | `ros2 launch drone_description hardware_h7v1.launch.py` |
-| **物理引擎 / 硬體載體** | Gazebo Harmonic 8 (DART/ODE 250Hz) | STM32H743VIT6 處理器 (480MHz, 雙浮點單元) |
-| **姿態估測來源** | Gazebo 完美 Ground Truth 里程計（無雜訊） | 飛控板雙 IMU (ICM-42688-P) + 氣壓計 + EKF3 卡爾曼濾波 |
+| **物理引擎 / 硬體載體** | Gazebo Harmonic 8 (DART/ODE 250Hz) | STM32H743 處理器 (480MHz, 128MB W25Nxx Flash) |
+| **姿態估測來源** | Gazebo 完美 Ground Truth 里程計（無雜訊） | 飛控板單顆 `BMI270` IMU + `BMP280` 氣壓計 + EKF3 卡爾曼濾波 |
 | **偏航扭矩機制** | 模擬外掛無阻力反扭矩模型，專案於 URDF 導入 **0.05° Canted Thrusters (傾斜關節)** 產生切向力矩 | 依靠無刷馬達帶動碳纖螺旋槳之空氣動力學反扭矩 ($\tau = k_d \omega^2$) |
 | **馬達驅動方式** | `ros_gz_bridge` 傳遞浮點數推力至虛擬推進器 | 飛控板輸出 DShot600 數位訊號至 4 合 1 電子調速器 (ESC) |
-| **安全與失控機制** | 隨時終端 `Ctrl+C` 重啟 | 實體遙控器切換開關 (RC Override)、心跳超時看門狗、低電壓自動返航 |
+| **安全與失控機制** | 隨時終端 `Ctrl+C` 重啟 | 實體遙控器切換開關 (RC Override)、心跳超時看門狗、EKF3 健康度閘門、2S~8S 低電壓自動返航 |
 
 ---
 
@@ -154,16 +154,16 @@ ArduPilot 採用**平方根非線性控制器**：
 
 ### ✅ 目前已完成之亮點功能：
 1. **雙閉環高精度定高懸停**：垂直爬升至 2.0m 穩定懸停，穩定誤差小於 2mm，姿態超調角 0.0°。
-2. **互動式 HUD 即時儀表板**：ANSI 彩色刷新顯示各軸馬達推力、RPM、姿態角、真實電池電壓 (V) 與飛控狀態。
+2. **互動式 HUD 即時儀表板**：ANSI 彩色刷新顯示各軸馬達推力、RPM、姿態角、真實電池電壓 (V) / USB 無電池保護狀態與飛控模式。
 3. **免 Enter 鍵盤微調遙控**：原生終端按鍵監聽，支援即時高度 (±0.2m)、航向 (±15°/s)、前後左右微調。
 4. **軟體空間感知與電子圍欄**：6 方位虛擬雷達約束（$X, Y \in [\pm 4.0]\text{m}, Z \in [0.35, 6.0]\text{m}$），近邊界 (<0.6m) 自動柔性減速制動。
-5. **進階自主導航功能**：一鍵自主空間巡航 (Patrol) 與一鍵自主返航起飛點 (RTH)。
-6. **翔大 H7V1 實機全套就緒**：已完成 MAVLink 雙向橋、實機專用 Launch 檔、一鍵參數檔 (`h7v1_serial_params.param`) 與 Windows/Linux 串口輔助腳本。
+5. **進階自主導航功能**：一鍵自主空間巡航 (Patrol + L1 航段追蹤) 與一鍵自主返航起飛點 (RTH)。
+6. **翔大 H7V1 (`SDMODELH7V1`) 實機全套就緒**：已完成 MAVLink 雙向橋（含 `/vision_odom` 室內視覺定位注入、光流/測距儀解析與 2S~8S 電池補償）、實機專用 Launch 檔、一鍵參數檔 (`h7v1_serial_params.param`) 與 Windows/Linux 串口輔助腳本。
 
 ### ⚠️ 現有工程限制與前置假設（向教授誠實交代，體現嚴謹度）：
-1. **室內定位依賴**：目前實機架構假設飛控具有良好的局部位置反饋（如 GPS RTK 或外部動態捕捉系統）；若在無 GPS 室內環境，下一步需外接**光流模組 (Optical Flow) 或 T265 視覺里程計 (VIO)**。
-2. **空間雷達目前為幾何邊界**：模擬中的 6 方位雷達目前由軟體根據全域邊界幾何反解，實機若要偵測真實障礙物，需實裝實體 ToF 或單線雷射雷達。
-3. **實機尚未通電裝槳**：目前完成全部編譯、語法檢驗與參數配置，實機測試將遵守 **Props-OFF（不裝槳）安全台架 SOP**。
+1. **室內定位硬體配置**：在無 GPS 室內環境，`ardupilot_mavlink_bridge.py` 已內建 `/vision_odom` $\to$ `VISION_POSITION_ESTIMATE` / `VISION_SPEED_ESTIMATE` 注入與 `OPTICAL_FLOW` / `DISTANCE_SENSOR` 介面；實機室內飛行時需外接**光流模組 + 雷射測距儀**或**視覺里程計相機 (VIO)**。
+2. **空間雷達目前為幾何邊界**：模擬中的 6 方位雷達目前由軟體根據全域邊界幾何反解，實機若要偵測真實動態障礙物，需實裝實體 ToF 或單線雷射雷達。
+3. **實機尚未裝槳首飛**：目前已入手 H7V1 飛控裸板並完成全部編譯、單元/整合檢驗與參數配置，桌面測試嚴格遵守 **Props-OFF（不裝槳）安全台架 SOP**。
 
 ---
 
@@ -178,7 +178,7 @@ ArduPilot 採用**平方根非線性控制器**：
 > 🎯 **金牌回答**：  
 > 「報告教授，這涉及現代無人機的**分層航電架構原則**：  
 > 1. **時間尺度不同**：下位機 STM32H7 晶片專門處理『硬即時 (Hard Real-Time)』任務（如 400Hz 陀螺儀濾波、EKF3 姿態解算、DShot 電調驅動），延遲要求在毫秒級以下；上位機 Linux/ROS 2 則負責『非硬即時』的高階任務（如路徑規劃、避障雷達、視覺演算法）。  
-> 2. **安全性與失控保護**：ArduPilot 具備成熟的硬體級 RC Failsafe。如果我們把所有邏輯寫死在 STM32，上位機演算法一當機，整台無人機就會失控摔機；採用機載電腦＋飛控板的分層架構，一旦機載電腦當機，飛控板能自動觸發失控保護或讓飛手隨時切回手動手動接管。」
+> 2. **安全性與失控保護**：ArduPilot 具備成熟的硬體級 RC Failsafe。如果我們把所有邏輯寫死在 STM32，上位機演算法一當機，整台無人機就會失控摔機；採用機載電腦＋飛控板的分層架構，一旦機載電腦當機，飛控板能自動觸發失控保護或讓飛手隨時切回手動接管。」
 
 ### Q3：上位機與下位機透過 MAVLink 串口通訊，頻寬會不會不夠？延遲會不會造成控制發散？
 > 🎯 **金牌回答**：  
@@ -195,14 +195,13 @@ ArduPilot 採用**平方根非線性控制器**：
 ### Q5：ROS 2 座標系是 ENU，飛控板是 NED，轉換時會不會有歐拉角萬向節死鎖 (Gimbal Lock)？
 > 🎯 **金牌回答**：  
 > 「報告教授，我們在 `ardupilot_mavlink_bridge.py` 中嚴格遵守了無奇異點的數學設計：  
-> 在傳遞姿態與控制指令時，我們全面採用**四元數 (Quaternion, $w, x, y, z$)** 進行傳輸與計算，完全避開了歐拉角在 $\pm 90^\circ$ 時的萬向節死鎖問題；歐拉角僅在終端 HUD 儀表板顯示給人類觀察時才進行局部換算，因此航電控制鏈路上絕對不會發生數值奇異點崩潰。」
+> 在傳遞姿態與控制指令時，我們全面採用**正交單位四元數 (Quaternion, $w, x, y, z$)** 進行傳輸與計算，並將 `LOCAL_POSITION_NED` 的世界速度透過 $R_z(-\psi)$ 轉換至 `base_link` 機體 FLU 座標系，完全避開了歐拉角在 $\pm 90^\circ$ 時的萬向節死鎖與速度二次旋轉問題。」
 
 ### Q6：實體機如果在室內沒有 GPS，你們的飛控要怎麼做到定點？
 > 🎯 **金牌回答**：  
-> 「報告教授，這是我們下一步的重點工作：  
-> 在戶外環境下，ArduPilot 依靠 GPS/RTK 進入 LOITER 模式；在室內無 GPS 環境下，飛控板的 EKF3 支援多種無 GPS 定位源。我們規劃了兩種擴充路徑：  
-> 第一種是在飛控板下方接入 **光流感測器 (Optical Flow) 與雷射定高儀 (LiDAR)**，直接讓飛控原生支援 FlowHold 模式；  
-> 第二種是在上位機運行視覺里程計 (如 Intel RealSense T265 或視覺 SLAM)，並透過 MAVLink 的 `VISION_POSITION_ESTIMATE` 封包將姿態里程計回灌給飛控 EKF3，實現全自主室內懸停。」
+> 「報告教授，我們在 `ardupilot_mavlink_bridge.py` 已實作了完整的室內無 GPS 定位介面：  
+> 第一種是在飛控板下方接入 **光流感測器 (`OPTICAL_FLOW`) 與雷射定高儀 (`DISTANCE_SENSOR`)**，橋接節點已支援即時解析並發布至 `/ardupilot/optical_flow` 與 `/ardupilot/rangefinder`；  
+> 第二種是在上位機運行視覺或 LiDAR 里程計 (發布至 `/vision_odom`)，橋接節點會自動將 ENU 位姿與速度轉為 NED 並透過 MAVLink 的 `VISION_POSITION_ESTIMATE` 與 `VISION_SPEED_ESTIMATE` 封包回灌給翔大 H7V1 的 EKF3，實現全自主室內懸停。」
 
 ### Q7：如果四顆馬達推力達到上限（飽和），飛控怎麼處理？
 > 🎯 **金牌回答**：  

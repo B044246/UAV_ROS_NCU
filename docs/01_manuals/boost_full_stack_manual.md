@@ -1,9 +1,9 @@
-# 🚁 UAV_ROS_NCU 底層飛控與上層任務全棧優化說明暨實戰操作報告書 (`/boost` Round 1 & Round 2 完整版)
+# 🚁 UAV_ROS_NCU 底層飛控與上層任務全棧優化說明暨實戰操作報告書 (`/boost` Round 1 ~ Round 3 完整版)
 
 > **專案名稱**：`UAV_ROS_NCU`（國立中央大學無人機自主飛控與空間感知專題）  
-> **目標硬體**：台灣方舟科技 **ArkLab HJ743** / **翔大 H7V1**（STM32H743VIT6, 480MHz, 雙 IMU 冗餘, ArduCopter 4.4+）與 Gazebo Harmonic 200Hz SITL 雙軌架構  
-> **專案內文件路徑**：[`docs/01_manuals/boost_full_stack_manual.md`](file:///D:/uav_ros_ncu/docs/01_manuals/boost_full_stack_manual.md)  
-> **文件定位**：本報告書完整統整針對**底層 C++ 200Hz/100Hz 飛控核心**、**MAVLink 實機通訊橋接層**與**上層 Python 50Hz 任務導航規劃器**所執行的 **Round 1 + Round 2 共 12 大工程優化**，包含完整物理與控制數學推導、修改前後代碼關鍵機制、自動化全棧驗證結果，以及模擬器與實機之完整標準作業程序（SOP）。
+> **目標硬體**：台灣翔大模型 **SDMODEL H7V1 (`SDMODELH7V1`)**（STM32H743 @ 480MHz, BMI270 IMU, BMP280, 128MB Flash） / 台灣方舟科技 **ArkLab HJ743** 與 Gazebo Harmonic 200Hz SITL 雙軌架構  
+> **專案內文件路徑**：[`docs/01_manuals/boost_full_stack_manual.md`](file:///D:/uav_ros_ncu/docs/01_manuals/boost_full_stack_manual.md) | 實機專冊：[`docs/01_manuals/xiangda_h7v1_handbook.md`](file:///D:/uav_ros_ncu/docs/01_manuals/xiangda_h7v1_handbook.md)  
+> **文件定位**：本報告書完整統整針對**底層 C++ 200Hz/100Hz 飛控核心**、**MAVLink 實機通訊橋接層（含 H7V1 姿態四元數與機體速度座標系校正、2S~8S 電芯管理、EKF3 水平健康度閘門、室內 VIO 對接）**與**上層 Python 50Hz 任務導航規劃器（實機質量/推力參數化、8-態 FSM、L1 幾何導引）**所執行的工程優化，包含完整物理與控制數學推導、修改前後代碼關鍵機制、自動化全棧驗證結果，以及模擬器與實機之完整標準作業程序（SOP）。
 
 ---
 
@@ -337,18 +337,21 @@ ros2 topic pub --once /ardupilot/cmd_arm std_msgs/msg/Bool "{data: true}"
 
 ---
 
-### 5.4 ArkLab HJ743 / 翔大 H7V1 實體飛控板接線與實機連線操作流程
+### 5.4 翔大 H7V1 (`SDMODELH7V1`) / ArkLab HJ743 實體飛控板接線與實機連線操作流程
+
+> 📖 **完整翔大 H7V1 硬體腳位、裸板 Type-C 單板驗證 SOP 與周邊擴充指南請參閱：[`docs/01_manuals/xiangda_h7v1_handbook.md`](file:///D:/uav_ros_ncu/docs/01_manuals/xiangda_h7v1_handbook.md)**
 
 1. **寫入飛控板參數**：
-   使用 USB Type-C 連接 **ArkLab HJ743** 或 **翔大 H7V1** 至電腦，開啟 Mission Planner 載入 [`src/ardupilot_drone_core/config/hj743_serial_params.param`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/config/hj743_serial_params.param)（或 `h7v1_serial_params.param`）並點擊「寫入參數 (Write Params)」。
+   使用 USB Type-C 連接 **翔大 H7V1 (`SDMODELH7V1`)**（或 **ArkLab HJ743**）至電腦，開啟 Mission Planner 載入 [`src/ardupilot_drone_core/config/h7v1_serial_params.param`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/config/h7v1_serial_params.param)（已針對 `SDMODELH7V1` 設定 `SERIAL1` 高速 MAVLink2、避開內部藍牙 `SERIAL2`、啟用 `BATT_VOLT_PIN=10 / CURR_PIN=11 / VOLT_MULT=10.1` 與 128MB LittleFS 日誌）並點擊「寫入參數 (Write Params)」。
 2. **啟動實機專屬 Launch 檔（零 Gazebo 負載）**：
    ```bash
-   # 桌面無槳通訊與 EKF3/電池健康度監控測試 (預設 auto_arm_and_takeoff:=false)
-   ros2 launch drone_description hardware_hj743.launch.py port:=/dev/ttyACM0 baud:=921600
+   # 1. 翔大 H7V1 桌面 Type-C 裸板無槳測試 (預設 auto_arm_and_takeoff:=false)
+   ros2 launch drone_description hardware_h7v1.launch.py port:=/dev/ttyACM0 baud:=921600
 
-   # 或使用翔大 H7V1 啟動檔並開啟雙軌控制與任務規劃器
+   # 2. 翔大 H7V1 實機掛載 (1.15kg 4S 四軸) 雙軌控制與任務規劃器啟動
    ros2 launch drone_description hardware_h7v1.launch.py \
-     port:=/dev/ttyACM0 baud:=921600 control_mode:=velocity launch_mission:=true
+     port:=/dev/ttyACM0 baud:=921600 mass:=1.15 hover_thrust_n:=11.28 \
+     max_thrust:=28.0 battery_cells:=4 control_mode:=velocity launch_mission:=true
    ```
 
 ---

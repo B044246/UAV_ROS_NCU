@@ -2,8 +2,8 @@
 
 > **專案名稱**：`UAV_ROS_NCU`（國立中央大學無人機自主飛控與空間感知專題）  
 > **當前分支**：`boyu`  
-> **目標硬體**：台灣方舟科技 **ArkLab HJ743**（STM32H743VIT6 @ 480MHz）與 Gazebo Harmonic 200Hz SITL 雙軌系統  
-> **更新日期**：2026-11-04  
+> **目標硬體**：台灣翔大模型 **SDMODEL H7V1 (`SDMODELH7V1`)** / 台灣方舟科技 **ArkLab HJ743**（STM32H743 @ 480MHz）與 Gazebo Harmonic 200Hz SITL 雙軌系統  
+> **更新日期**：2026-11-13  
 
 歡迎查閱 `UAV_ROS_NCU` 專案技術文件庫！本目錄採現代 **Docs-as-Code** 體系分類，將專案中的飛控核心數學、實機接線、答辯問答與理論講堂結構化管理。所有文件皆受 Git 版本控制並與程式碼同步演進。
 
@@ -27,8 +27,9 @@ docs/
 
 | 文件名稱 | 核心內容說明 | 適用對象 / 使用時機 |
 | :--- | :--- | :--- |
-| 🚀 **[boost_full_stack_manual.md](./01_manuals/boost_full_stack_manual.md)** | **【最核心全棧手冊】** 記錄底層 200Hz/100Hz C++ 飛控（5 態 Spool 軟啟動、AFF 角加速度前饋、線上懸停推力學習）、MAVLink 橋接器（EKF3 健康度、2 階段低電壓返航）與上層 8-態 FSM + L1 幾何航跡追隨器的 12 大優化；含完整數學推導、`verify_boost_stack.py` 驗證與 SOP。 | 程式碼修改、實驗室調參、全功能實戰測試 |
-| 🔌 **[arklab_hj743_handbook.md](./01_manuals/arklab_hj743_handbook.md)** | **【硬體與代碼整改指南】** 台灣方舟科技 ArkLab HJ743 (STM32H743) 完整引腳定義、TELEM1 接線規範、MAVLink 參數檔使用說明，以及 4 個手把手代碼整改實戰。 | 硬體接線、實機連線、自主修改 C++/Python 代碼 |
+| 🚀 **[boost_full_stack_manual.md](./01_manuals/boost_full_stack_manual.md)** | **【最核心全棧手冊】** 記錄底層 200Hz/100Hz C++ 飛控（5 態 Spool 軟啟動、AFF 角加速度前饋、線上懸停推力學習）、MAVLink 橋接器（H7V1 姿態/速度座標系校正、EKF3 水平健康度、2S~8S 低電壓返航、室內 VIO `VISION_POSITION_ESTIMATE`）與上層 8-態 FSM + L1 幾何航跡追隨器；含完整數學推導、`verify_boost_stack.py` 驗證與 SOP。 | 程式碼修改、實驗室調參、全功能實戰測試 |
+| 🛠️ **[xiangda_h7v1_handbook.md](./01_manuals/xiangda_h7v1_handbook.md)** | **【翔大 H7V1 專屬實機手冊】** 台灣翔大模型 `SDMODEL H7V1` (`SDMODELH7V1`) 官方硬體規格（單 BMI270、BMP280、128MB W25Nxx Flash）、`SERIAL0~7` 完整腳位表（避開內部藍牙 `SERIAL2`）、`BATT_*` 電壓電流設定，以及**手邊僅有 H7V1 裸板時的 Type-C 單板驗證 SOP** 與周邊擴充指南。 | **主力實機飛控 (H7V1)** 裸板測試、硬體接線、實機飛行 |
+| 🔌 **[arklab_hj743_handbook.md](./01_manuals/arklab_hj743_handbook.md)** | **【備用飛控與代碼整改指南】** 台灣方舟科技 ArkLab HJ743 (STM32H743) 完整引腳定義、TELEM1 接線規範、MAVLink 參數檔使用說明，以及 4 個手把手代碼整改實戰。 | 備用飛控參考、自主修改 C++/Python 代碼 |
 
 ---
 
