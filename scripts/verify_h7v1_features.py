@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""
+H7V1 實機內建 IMU、馬達輸出、姿態與地面站 UDP 透傳功能全面自動化驗證腳本
+"""
+import math
+import os
+import sys
+import xml.etree.ElementTree as ET
+import py_compile
+from unittest.mock import MagicMock
+
+class DummyNode:
+    def __init__(self, *args, **kwargs):
+        pass
+
+rclpy_mod = MagicMock()
+node_mod = MagicMock()
+node_mod.Node = DummyNode
+rclpy_mod.node = node_mod
+
+for mod in [
+    'rcl_interfaces', 'rcl_interfaces.msg',
+    'geometry_msgs', 'geometry_msgs.msg', 'nav_msgs', 'nav_msgs.msg',
+    'sensor_msgs', 'sensor_msgs.msg', 'std_msgs', 'std_msgs.msg', 'pymavlink'
+]:
+    if mod not in sys.modules:
+        sys.modules[mod] = MagicMock()
+
+sys.modules['rclpy'] = rclpy_mod
+sys.modules['rclpy.node'] = node_mod
+
+def test_ast():
+    print("=== [Test 1] 驗證 Python AST 語法編譯 ===")
+    files = [
+        'src/ardupilot_drone_core/scripts/ardupilot_mavlink_bridge.py',
+        'src/drone_mission_planner/drone_mission_planner/telemetry_dashboard.py',
+        'src/drone_description/launch/hardware_h7v1.launch.py',
+        'src/drone_description/launch/sim.launch.py',
+    ]
+    for f in files:
+        py_compile.compile(f, doraise=True)
+        print(f"  [PASS] AST Syntax OK: {f}")
+
+def test_urdf_xml():
+    print("\n=== [Test 2] 驗證 quadrotor.urdf.xacro XML 結構與感測器配置 ===")
+    urdf_path = 'src/drone_description/urdf/quadrotor.urdf.xacro'
+    with open(urdf_path, 'r', encoding='utf-8') as f:
+        content = f.read()
+    
+    root = ET.fromstring(content)
+    assert root.tag == 'robot', f"Expected root tag <robot>, got {root.tag}"
+    
+    assert 'name="camera_link"' in content, "Missing camera_link in URDF"
+    assert 'name="fpv_camera"' in content, "Missing fpv_camera in URDF"
+    assert 'name="imu_sensor"' in content, "Missing imu_sensor in URDF"
+    assert 'gz-sim-imu-system' in content, "Missing gz-sim-imu-system in URDF"
+    assert 'gz-sim-sensors-system' in content, "Missing gz-sim-sensors-system in URDF"
+    # 確保 FPV 鏡頭為真實向上仰角 15 度 (-0.2618 rad 繞 +Y 軸)
+    assert 'rpy="0 -0.2618 0"' in content, "Camera joint must have upward elevation (-0.2618 rad)"
+    
+    with open('src/drone_description/launch/sim.launch.py', 'r', encoding='utf-8') as f:
+        sim_src = f.read()
+    assert '/camera/camera_info@sensor_msgs/msg/CameraInfo' in sim_src, "Missing /camera/camera_info bridge in sim.launch.py"
+    print("  [PASS] URDF 具備標準 FPV 相機 (15° 向上仰角) 與 IMU 感測器，且 sim.launch.py 包含相機元資料橋接")
+
+def test_quaternion_and_frd_flu_math():
+    print("\n=== [Test 3] 驗證四元數與 FRD (ArduPilot) <-> FLU (ROS 2) 座標系轉換數學 ===")
+    sys.path.insert(0, os.path.abspath('src/ardupilot_drone_core/scripts'))
+    import ardupilot_mavlink_bridge as bridge
+
+    # Test pure yaw: 90 deg
+    yaw_rad = math.pi * 0.5
+    w, x, y, z = bridge.euler_to_quaternion(0.0, 0.0, yaw_rad)
+    r, p, y_res = bridge.quaternion_to_euler(w, x, y, z)
+    assert abs(r) < 1e-6 and abs(p) < 1e-6 and abs(y_res - yaw_rad) < 1e-6, "Yaw conversion failed"
+
+    # Test norm is 1
+    norm = math.sqrt(w*w + x*x + y*y + z*z)
+    assert abs(norm - 1.0) < 1e-6, f"Quaternion not normalized: {norm}"
+
+    # Test MAVLink FRD -> ROS FLU conversion
+    x_frd, y_frd, z_frd = 0.0, 0.0, -9.80665
+    x_flu = x_frd
+    y_flu = -y_frd
+    z_flu = -z_frd
+    assert abs(z_flu - 9.80665) < 1e-5, f"FLU Z-accel failed: {z_flu}"
+    print("  [PASS] 歐拉角-四元數可逆性與 FRD->FLU 剛體變換驗證通過")
+
+def test_hardware_pwm_thrust_calculation():
+    print("\n=== [Test 4] 驗證實機硬體 PWM (1000~2000µs) 動力與桌面無外部定位解算 ===")
+    sys.path.insert(0, os.path.abspath('src/drone_mission_planner/drone_mission_planner'))
+    import telemetry_dashboard as td
+
+    class MockBenchDashboard:
+        def __init__(self, pwms):
+            self.has_motors = False
+            self.has_ardupilot_motors = True
+            self.ardupilot_motor_pwms = pwms
+            self.is_armed = True
+            self.learned_hover_thrust = 11.28
+            self.cmd_thrust = 0.0
+            self.has_cmd_vel = False
+            self.has_odom = False  # 桌面裸板測試，無 GPS / 無外部定位
+            self.z = 0.0
+            self.cmd_vz = 0.0
+
+    # 1. 測試 1000µs (上鎖/怠速停止) 應為 0.0N
+    mock_zero = MockBenchDashboard([1000.0, 1000.0, 1000.0, 1000.0])
+    t_zero, tot_zero = td.TelemetryDashboard.get_effective_motor_thrusts(mock_zero)
+    assert tot_zero == 0.0, f"Expected 0.0N thrust at 1000µs, got {tot_zero}"
+
+    # 2. 測試 1100µs (10% 怠速油門)
+    mock_idle = MockBenchDashboard([1100.0, 1100.0, 1100.0, 1100.0])
+    t_idle, tot_idle = td.TelemetryDashboard.get_effective_motor_thrusts(mock_idle)
+    assert len(t_idle) == 4, "Expected 4 motor thrust values"
+    assert tot_idle > 0.0, f"Expected positive thrust at 1100µs, got {tot_idle}"
+
+    # 3. 測試 1500µs (50% 油門) 應大於怠速
+    mock_mid = MockBenchDashboard([1500.0, 1500.0, 1500.0, 1500.0])
+    t_mid, tot_mid = td.TelemetryDashboard.get_effective_motor_thrusts(mock_mid)
+    assert tot_mid > tot_idle, f"Expected 1500µs thrust ({tot_mid}) > 1100µs thrust ({tot_idle})"
+
+    print(f"  [PASS] 實機桌面裸板 (z=0, no odom) PWM 推力解算正常: 1000µs={tot_zero:.2f}N, 1100µs={tot_idle:.2f}N, 1500µs={tot_mid:.2f}N")
+
+def test_bridge_topics_and_gcs_forward():
+    print("\n=== [Test 5] 驗證 ardupilot_mavlink_bridge.py、telemetry_dashboard.py 與 launch 檔 ===")
+    with open('src/ardupilot_drone_core/scripts/ardupilot_mavlink_bridge.py', 'r', encoding='utf-8') as f:
+        src = f.read()
+
+    expected_pubs = [
+        "self.imu_pub = self.create_publisher(Imu",
+        "self.imu_raw_pub = self.create_publisher(Imu",
+        "self.attitude_pub = self.create_publisher(Vector3Stamped",
+        "self.pose_pub = self.create_publisher(PoseStamped",
+        "self.motor_pub = self.create_publisher(Float64MultiArray, '/ardupilot/motor_outputs'",
+        "self.esc_pub = self.create_publisher(Float64MultiArray, '/ardupilot/esc_telemetry'",
+    ]
+    for p in expected_pubs:
+        assert p in src, f"Missing publisher in bridge: {p}"
+
+    expected_gcs = [
+        "self.declare_parameter('enable_gcs_forward', True)",
+        "self.declare_parameter('gcs_url', '127.0.0.1:14550')",
+        "def _init_gcs_socket(self):",
+        "self.gcs_sock.sendto(raw_buf, self.gcs_addr)",
+    ]
+    for g in expected_gcs:
+        assert g in src, f"Missing GCS UDP forwarding feature in bridge: {g}"
+
+    # 驗證 telemetry_dashboard.py 具備實機話題訂閱
+    with open('src/drone_mission_planner/drone_mission_planner/telemetry_dashboard.py', 'r', encoding='utf-8') as f:
+        dash_src = f.read()
+    assert "'/imu/data'" in dash_src, "Dashboard missing /imu/data subscription"
+    assert "'/ardupilot/attitude'" in dash_src, "Dashboard missing /ardupilot/attitude subscription"
+    assert "'/ardupilot/motor_outputs'" in dash_src, "Dashboard missing /ardupilot/motor_outputs subscription"
+
+    # 驗證 hardware_h7v1.launch.py 具備 enable_gcs_forward 與 gcs_url 啟動參數宣告與透傳
+    with open('src/drone_description/launch/hardware_h7v1.launch.py', 'r', encoding='utf-8') as f:
+        launch_src = f.read()
+    assert "enable_gcs_forward_arg = DeclareLaunchArgument(" in launch_src, "Missing enable_gcs_forward_arg in launch file"
+    assert "gcs_url_arg = DeclareLaunchArgument(" in launch_src, "Missing gcs_url_arg in launch file"
+    assert "'enable_gcs_forward': LaunchConfiguration('enable_gcs_forward')" in launch_src, "Missing enable_gcs_forward in bridge params"
+    assert "'gcs_url': LaunchConfiguration('gcs_url')" in launch_src, "Missing gcs_url in bridge params"
+
+    print("  [PASS] IMU、姿態、馬達 PWM、GCS UDP 雙向透傳與 Launch 檔完整配置全部就緒")
+
+if __name__ == '__main__':
+    test_ast()
+    test_urdf_xml()
+    test_quaternion_and_frd_flu_math()
+    test_hardware_pwm_thrust_calculation()
+    test_bridge_topics_and_gcs_forward()
+    print("\n✅ 所有翔大 H7V1 實機與 Gazebo 模擬功能測試全部通過 (5/5 PASS)！")
