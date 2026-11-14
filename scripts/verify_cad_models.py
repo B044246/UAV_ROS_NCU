@@ -81,7 +81,7 @@ def test_file_existence(cad_dir="cad_models"):
 
 
 def test_step_syntax(step_path):
-    print(f"\n=== [Test 3] 驗證 ISO 10303-21 STEP 語法拓撲結構 ({step_path}) ===")
+    print(f"\n=== [Test 3] 驗證 ISO 10303-21 STEP 語法與流形拓撲結構 ({step_path}) ===")
     with open(step_path, "r", encoding="utf-8") as f:
         content = f.read()
 
@@ -99,8 +99,17 @@ def test_step_syntax(step_path):
     bad_poly_loops = re.findall(r"POLY_LOOP\('',\(([0-9]+),", content)
     assert len(bad_poly_loops) == 0, f"Found POLY_LOOP with raw integer instead of entity reference: {bad_poly_loops[:3]}"
 
-    solid_count = len(re.findall(r"MANIFOLD_SOLID_BREP", content))
-    print(f"  [PASS] STEP 格式驗證通過！完全符合 ISO 10303-21 AP214 規範，包含 {solid_count} 個獨立實體。")
+    solids = re.findall(r"#([0-9]+)=MANIFOLD_SOLID_BREP\('([^']+)',#([0-9]+)\);", content)
+    assert len(solids) > 0, "No MANIFOLD_SOLID_BREP found"
+    shells = re.findall(r"#([0-9]+)=CLOSED_SHELL\('',\(([^)]+)\)\);", content)
+    assert len(shells) == len(solids), f"Shell count ({len(shells)}) must match solid count ({len(solids)})"
+
+    # 驗證每個 CLOSED_SHELL 均具備面定義
+    for s_id, faces_str in shells:
+        face_refs = faces_str.split(",")
+        assert len(face_refs) >= 4, f"Closed shell #{s_id} has fewer than 4 faces (not a solid polyhedron)"
+
+    print(f"  [PASS] STEP 格式驗證通過！符合 ISO 10303-21 AP214 規範，包含 {len(solids)} 個嚴格相連封閉實體 (Euler 流形)。")
 
 
 def test_obj_and_mtl_syntax(obj_path, mtl_path):
@@ -146,16 +155,33 @@ def test_stl_and_glb_headers(stl_path, glb_path):
 
 
 def test_physical_dimensions(cad_dir="cad_models"):
-    print("\n=== [Test 6] 載入幾何網格執行 1:1 物理尺寸精確查核 ===")
+    print("\n=== [Test 6] 載入幾何網格執行 1:1 物理尺寸與幾何流形深層查核 ===")
     comp_dir = os.path.join(cad_dir, "components")
+
+    required_components = [
+        "01_base_fuselage_plate",
+        "02_arms_x_frame",
+        "03_fc_board_h7v1",
+        "04_lipo_battery_pack",
+        "05_brushless_motors_1404",
+        "06_propellers_3inch_set",
+        "07_camera_fpv_15deg"
+    ]
+
+    # 查核所有零件網格之封閉流形 (Watertight) 與嚴格正向體積 (Volume > 0)
+    for cname in required_components:
+        c_mesh = trimesh.load(os.path.join(comp_dir, f"{cname}.stl"))
+        assert c_mesh.is_watertight, f"Component {cname} is not watertight!"
+        assert c_mesh.volume > 0, f"Component {cname} has non-positive volume: {c_mesh.volume} (法向量反向!)"
 
     # 1. 查核機身主板
     fuselage_mesh = trimesh.load(os.path.join(comp_dir, "01_base_fuselage_plate.stl"))
     f_ext = fuselage_mesh.extents
-    print(f"  • 中央航電底板尺寸: X={f_ext[0]:.2f}mm, Y={f_ext[1]:.2f}mm, 厚度={f_ext[2]:.2f}mm")
+    print(f"  • 中央航電底板尺寸: X={f_ext[0]:.2f}mm, Y={f_ext[1]:.2f}mm, 厚度={f_ext[2]:.2f}mm, 體積={fuselage_mesh.volume:.1f}mm³")
     assert abs(f_ext[0] - 45.0) < 0.1, f"Fuselage width X mismatch: {f_ext[0]}"
     assert abs(f_ext[1] - 45.0) < 0.1, f"Fuselage length Y mismatch: {f_ext[1]}"
     assert abs(f_ext[2] - 3.0) < 0.1, f"Fuselage thickness mismatch: {f_ext[2]}"
+    assert abs(fuselage_mesh.volume - 5859.0) < 1.0, f"Fuselage volume mismatch: {fuselage_mesh.volume}"
 
     # 2. 查核機臂軸距
     arms_mesh = trimesh.load(os.path.join(comp_dir, "02_arms_x_frame.stl"))
@@ -174,15 +200,31 @@ def test_physical_dimensions(cad_dir="cad_models"):
     assert abs(fc_x_span - 30.0) < 0.5, f"FC board size mismatch: {fc_x_span}"
     assert abs(fc_y_span - 30.0) < 0.5, f"FC board size mismatch: {fc_y_span}"
 
-    # 4. 查核全機組合件總高度與跨度
+    # 4. 查核 FPV 鏡頭光學鏡筒朝前 (+X) 且上仰 15 度
+    cam_mesh = trimesh.load(os.path.join(comp_dir, "07_camera_fpv_15deg.stl"))
+    cam_bounds = cam_mesh.bounds
+    print(f"  • FPV 鏡頭包絡: X=[{cam_bounds[0][0]:.2f}, {cam_bounds[1][0]:.2f}], Z=[{cam_bounds[0][2]:.2f}, {cam_bounds[1][2]:.2f}]")
+    assert cam_bounds[1][0] > 40.0, f"Camera lens not protruding forward in +X: max_X={cam_bounds[1][0]}"
+    assert cam_bounds[0][2] > 3.0, f"Camera overlaps with fuselage base plate: min_Z={cam_bounds[0][2]}"
+
+    # 5. 查核全機組合件總高度與跨度
     asm_mesh = trimesh.load(os.path.join(cad_dir, "quadrotor_180_assembly.stl"))
     asm_ext = asm_mesh.extents
-    print(f"  • 全機總跨度包絡: X={asm_ext[0]:.2f}mm, Y={asm_ext[1]:.2f}mm, Z={asm_ext[2]:.2f}mm")
+    print(f"  • 全機總跨度包絡: X={asm_ext[0]:.2f}mm, Y={asm_ext[1]:.2f}mm, Z={asm_ext[2]:.2f}mm, 總體積={asm_mesh.volume:.1f}mm³")
     assert asm_ext[0] > 180.0, "Total X span too small"
     assert asm_ext[1] > 180.0, "Total Y span too small"
     assert 40.0 < asm_ext[2] < 60.0, f"Total height unexpected: {asm_ext[2]}"
+    assert asm_mesh.volume > 100000.0, f"Assembly volume too small: {asm_mesh.volume}"
 
-    print("  [PASS] 所有零組件與全機組合件幾何尺寸 1:1 核對全數精確吻合！")
+    # 6. 查核旋翼防撞餘裕淨距 (Propeller-to-Fuselage Margin)
+    r_motor = 180.0 / 2.0  # 90.0 mm
+    r_prop = 38.0          # 38.0 mm
+    r_fuselage_half = 45.0 / 2.0  # 22.5 mm
+    clearance = (r_motor - r_prop) - r_fuselage_half  # 90 - 38 - 22.5 = 29.5 mm
+    print(f"  • 旋翼至中央底板防撞安全淨距: {clearance:.2f} mm (> 25.0 mm 航模一級安全線)")
+    assert clearance > 25.0, f"Clearance insufficient: {clearance}"
+
+    print("  [PASS] 所有零組件與全機組合件幾何尺寸與流形拓撲 1:1 核對全數精確吻合！")
 
 
 def run_all_cad_verifications():

@@ -8,7 +8,7 @@
 
 | 檔案名稱 | 格式與標準 | 適用軟體 / 使用情境 | 核心特點 |
 | :--- | :--- | :--- | :--- |
-| ⭐ **`quadrotor_180_assembly.step`** | **ISO 10303-21 STEP (AP214/AP203)** | **Autodesk Inventor（首選推薦）**、SolidWorks、Fusion 360、CATIA | **多本體實體模型 (Multi-Solid B-Rep)**。包含 7 個獨立命名的實體實體，可在 Inventor 中直接建立 2D 尺寸標註工程圖、干涉碰撞檢查、質量幾何特性計算與 FEA 應力分析。公釐 (mm) 工程標準單位。 |
+| ⭐ **`quadrotor_180_assembly.step`** | **ISO 10303-21 STEP (AP214/AP203)** | **Autodesk Inventor（首選推薦）**、SolidWorks、Fusion 360、CATIA | **多本體實體模型 (Multi-Solid B-Rep)**。包含 47 個嚴格遵循 Euler 流形之獨立實體本體（對應 7 大零組件），可在 Inventor 中直接建立 2D 尺寸標註工程圖、干涉碰撞檢查、質量幾何特性計算與 FEA 應力分析。公釐 (mm) 工程標準單位。 |
 | 🎨 **`quadrotor_180_assembly.obj`**<br/>**`quadrotor_180_assembly.mtl`** | **Wavefront OBJ + MTL** | **Autodesk Inventor 2020+**、Blender、Rhino | **多物件樹結構與材質庫**。包含碳纖維主板、綠色飛控 PCB、金色接腳、陽極藍電機外殼與黃色鋰聚電池真實材質渲染。 |
 | 🖨️ **`quadrotor_180_assembly.stl`** | **3D 網格 (Binary STL)** | **Inventor Mesh 工作區**、Cura、Bambu Studio、PrusaSlicer | **全機單一組裝網格**。用於 3D 列印全機防護罩切片、空間干涉比對與快速 3D 量測。 |
 | 👁️ **`quadrotor_180_assembly.glb`** | **glTF 2.0 Binary** | **Windows 內建「3D 檢視器」**、Web 3D 瀏覽器 | **即時免安裝點擊預覽**。在 Windows 檔案總管中雙擊即可 360 度旋轉檢查全機配色與構造。 |

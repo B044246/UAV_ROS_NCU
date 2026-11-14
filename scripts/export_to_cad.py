@@ -55,6 +55,42 @@ except ImportError:
 # 純量與純幾何輔助函式 (Pure Geometric Utilities)
 # ==============================================================================
 
+def split_connected_components(mesh):
+    """將網格分割為各個相連獨立的封閉幾何體 (純 NumPy/Python，不依賴 scipy)"""
+    edges = mesh.faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+    edges = np.sort(edges, axis=1)
+    edge_to_faces = {}
+    for face_idx, edge_tri in enumerate(edges.reshape(-1, 3, 2)):
+        for e in edge_tri:
+            pair = (int(e[0]), int(e[1]))
+            edge_to_faces.setdefault(pair, []).append(face_idx)
+
+    adj = {}
+    for faces in edge_to_faces.values():
+        if len(faces) == 2:
+            f0, f1 = faces[0], faces[1]
+            adj.setdefault(f0, []).append(f1)
+            adj.setdefault(f1, []).append(f0)
+
+    visited = set()
+    components = []
+    num_faces = len(mesh.faces)
+    for f in range(num_faces):
+        if f not in visited:
+            comp_faces = []
+            queue = [f]
+            visited.add(f)
+            while queue:
+                curr = queue.pop()
+                comp_faces.append(curr)
+                for neighbor in adj.get(curr, []):
+                    if neighbor not in visited:
+                        visited.add(neighbor)
+                        queue.append(neighbor)
+            components.append(comp_faces)
+    return components
+
+
 def compute_vertex_normals(vertices, faces):
     """使用純 NumPy 高效向量化計算頂點法向量 (避免 scipy 缺失報錯)"""
     normals = np.zeros(vertices.shape, dtype=float)
@@ -80,24 +116,40 @@ def create_box(extents, center=(0, 0, 0)):
 def create_cylinder(radius, height, center=(0, 0, 0), direction=(0, 0, 1), sections=24):
     """建立平移與旋轉至指定方向的圓柱體網格"""
     c = creation.cylinder(radius=radius, height=height, sections=sections)
+    dir_vec = np.array(direction, dtype=float)
+    dir_norm = np.linalg.norm(dir_vec)
+    if dir_norm > 1e-9:
+        dir_vec = dir_vec / dir_norm
+        z_axis = np.array([0.0, 0.0, 1.0])
+        if abs(np.dot(dir_vec, z_axis) - 1.0) > 1e-6:
+            if abs(np.dot(dir_vec, z_axis) + 1.0) < 1e-6:
+                rot = transformations.rotation_matrix(math.pi, [1, 0, 0])
+                c.apply_transform(rot)
+            else:
+                rot_axis = np.cross(z_axis, dir_vec)
+                rot_axis = rot_axis / np.linalg.norm(rot_axis)
+                angle = math.acos(np.clip(np.dot(z_axis, dir_vec), -1.0, 1.0))
+                rot = transformations.rotation_matrix(angle, rot_axis)
+                c.apply_transform(rot)
     c.apply_translation(center)
     return c
 
 
 def create_chamfered_plate(width=45.0, length=45.0, thickness=3.0, chamfer_size=6.0, center_z=0.0):
-    """建立四角精確 45 度倒角之碳纖維板 (純頂點與面索引拓撲，封閉流形)"""
+    """建立四角精確 45 度倒角之碳纖維板 (逆時針流形拓撲，確保法向嚴格向外且體積為正)"""
     w2 = width / 2.0
     l2 = length / 2.0
     c = chamfer_size
+    # 逆時針 (Counter-Clockwise) 2D 頂點順序
     pts_2d = [
-        [w2 - c, l2],
         [w2, l2 - c],
-        [w2, -l2 + c],
-        [w2 - c, -l2],
-        [-w2 + c, -l2],
-        [-w2, -l2 + c],
+        [w2 - c, l2],
+        [-w2 + c, l2],
         [-w2, l2 - c],
-        [-w2 + c, l2]
+        [-w2, -l2 + c],
+        [-w2 + c, -l2],
+        [w2 - c, -l2],
+        [w2, -l2 + c]
     ]
     z_bot = center_z - thickness / 2.0
     z_top = center_z + thickness / 2.0
@@ -111,13 +163,13 @@ def create_chamfered_plate(width=45.0, length=45.0, thickness=3.0, chamfer_size=
         verts.append([x, y, z_top])
 
     faces = []
-    # 底部法向向下 [-Z]，順時針三角剖分
+    # 底部法向向下 [-Z]，順時針三角剖分 (視角自 -Z 向上看為逆時針)
     for i in range(1, 7):
         faces.append([0, i + 1, i])
     # 頂部法向向上 [+Z]，逆時針三角剖分
     for i in range(1, 7):
         faces.append([8, 8 + i, 8 + i + 1])
-    # 8 個側面圍牆矩形 (各切為 2 個三角形)
+    # 8 個側面圍牆矩形 (各切為 2 個三角形，向外法向)
     for i in range(8):
         b0 = i
         b1 = (i + 1) % 8
@@ -281,18 +333,18 @@ class DroneGeometryBuilder:
         return trimesh.util.concatenate([hub] + blades)
 
     def build_fpv_camera(self):
-        """前視 FPV 鏡頭與 15 度仰角 TPU 支架 (15x15x15mm 機頭前方外緣)"""
+        """前視 FPV 鏡頭與 15 度仰角 TPU 支架 (15x15x15mm 機頭前方外緣，光學鏡頭朝前 +X 並上仰 15°)"""
         cam_x = self.fuselage_width / 2.0 + 8.0  # +30.5mm
         cam_z = 15.0  # 高度 15mm
-        # 鏡頭機身
+        # 鏡頭機身 (15x15x15mm)
         body = create_box(extents=(self.camera_size, self.camera_size, self.camera_size))
-        # 鏡頭光學鏡筒
-        lens = create_cylinder(radius=4.5, height=5.0, center=(self.camera_size / 2.0 + 2.5, 0, 0), sections=20)
-        rot_lens = transformations.rotation_matrix(math.radians(90), [0, 1, 0])
-        lens.apply_transform(rot_lens)
+        # 鏡頭光學鏡筒 (直徑 9mm, 長 5mm, 向前 +X 凸出於相機機身前端)
+        lens = create_cylinder(radius=4.5, height=5.0,
+                               center=(self.camera_size / 2.0 + 2.5, 0.0, 0.0),
+                               direction=(1, 0, 0), sections=20)
         camera_mesh = trimesh.util.concatenate([body, lens])
 
-        # 向上仰角 15 度 (繞 Y 軸旋轉 -15度)
+        # 向上仰角 15 度 (繞 Y 軸旋轉 -15度: 將朝向 +X 的光學鏡筒斜向上抬高)
         r_uptilt = transformations.rotation_matrix(math.radians(-15.0), [0, 1, 0])
         camera_mesh.apply_transform(r_uptilt)
         camera_mesh.apply_translation([cam_x, 0.0, cam_z])
@@ -405,60 +457,67 @@ class StepSolidExporter:
         for comp_name, comp_data in components_dict.items():
             mesh = comp_data["mesh"]
             vertices = mesh.vertices
-            faces = mesh.faces
+            shells = split_connected_components(mesh)
 
-            pt_ids = []
-            for v in vertices:
-                body_lines.append(f"#{curr_id}=CARTESIAN_POINT('',({v[0]:.6f},{v[1]:.6f},{v[2]:.6f}));")
-                pt_ids.append(curr_id)
-                curr_id += 1
+            for s_idx, face_indices in enumerate(shells):
+                shell_name = f"{comp_name}_part_{s_idx+1}" if len(shells) > 1 else comp_name
+                f_sub = mesh.faces[face_indices]
+                unique_v_indices, inverse_v = np.unique(f_sub, return_inverse=True)
+                local_faces = inverse_v.reshape(f_sub.shape)
+                sub_vertices = vertices[unique_v_indices]
 
-            face_ids = []
-            for f in faces:
-                p0, p1, p2 = pt_ids[f[0]], pt_ids[f[1]], pt_ids[f[2]]
-                v0, v1, v2 = vertices[f[0]], vertices[f[1]], vertices[f[2]]
-                norm = np.cross(v1 - v0, v2 - v0)
-                norm_len = np.linalg.norm(norm)
-                if norm_len > 1e-9:
-                    norm = norm / norm_len
-                else:
-                    norm = np.array([0.0, 0.0, 1.0])
+                pt_ids = []
+                for v in sub_vertices:
+                    body_lines.append(f"#{curr_id}=CARTESIAN_POINT('',({v[0]:.6f},{v[1]:.6f},{v[2]:.6f}));")
+                    pt_ids.append(curr_id)
+                    curr_id += 1
 
-                ref = np.array([1.0, 0.0, 0.0]) if abs(norm[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
-                ref = ref - np.dot(ref, norm) * norm
-                ref_len = np.linalg.norm(ref)
-                if ref_len > 1e-9:
-                    ref = ref / ref_len
-                else:
-                    ref = np.array([0.0, 1.0, 0.0])
+                face_ids = []
+                for f in local_faces:
+                    p0, p1, p2 = pt_ids[f[0]], pt_ids[f[1]], pt_ids[f[2]]
+                    v0, v1, v2 = sub_vertices[f[0]], sub_vertices[f[1]], sub_vertices[f[2]]
+                    norm = np.cross(v1 - v0, v2 - v0)
+                    norm_len = np.linalg.norm(norm)
+                    if norm_len > 1e-9:
+                        norm = norm / norm_len
+                    else:
+                        norm = np.array([0.0, 0.0, 1.0])
 
-                loop_id = curr_id; curr_id += 1
-                body_lines.append(f"#{loop_id}=POLY_LOOP('',(#{p0},#{p1},#{p2}));")
-                bound_id = curr_id; curr_id += 1
-                body_lines.append(f"#{bound_id}=FACE_OUTER_BOUND('',#{loop_id},.T.);")
+                    ref = np.array([1.0, 0.0, 0.0]) if abs(norm[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+                    ref = ref - np.dot(ref, norm) * norm
+                    ref_len = np.linalg.norm(ref)
+                    if ref_len > 1e-9:
+                        ref = ref / ref_len
+                    else:
+                        ref = np.array([0.0, 1.0, 0.0])
 
-                dir_n_id = curr_id; curr_id += 1
-                body_lines.append(f"#{dir_n_id}=DIRECTION('',({norm[0]:.6f},{norm[1]:.6f},{norm[2]:.6f}));")
-                dir_r_id = curr_id; curr_id += 1
-                body_lines.append(f"#{dir_r_id}=DIRECTION('',({ref[0]:.6f},{ref[1]:.6f},{ref[2]:.6f}));")
+                    loop_id = curr_id; curr_id += 1
+                    body_lines.append(f"#{loop_id}=POLY_LOOP('',(#{p0},#{p1},#{p2}));")
+                    bound_id = curr_id; curr_id += 1
+                    body_lines.append(f"#{bound_id}=FACE_OUTER_BOUND('',#{loop_id},.T.);")
 
-                axis_id = curr_id; curr_id += 1
-                body_lines.append(f"#{axis_id}=AXIS2_PLACEMENT_3D('',#{p0},#{dir_n_id},#{dir_r_id});")
+                    dir_n_id = curr_id; curr_id += 1
+                    body_lines.append(f"#{dir_n_id}=DIRECTION('',({norm[0]:.6f},{norm[1]:.6f},{norm[2]:.6f}));")
+                    dir_r_id = curr_id; curr_id += 1
+                    body_lines.append(f"#{dir_r_id}=DIRECTION('',({ref[0]:.6f},{ref[1]:.6f},{ref[2]:.6f}));")
 
-                plane_id = curr_id; curr_id += 1
-                body_lines.append(f"#{plane_id}=PLANE('',#{axis_id});")
+                    axis_id = curr_id; curr_id += 1
+                    body_lines.append(f"#{axis_id}=AXIS2_PLACEMENT_3D('',#{p0},#{dir_n_id},#{dir_r_id});")
 
-                face_id = curr_id; curr_id += 1
-                body_lines.append(f"#{face_id}=FACE_SURFACE('',(#{bound_id}),#{plane_id},.T.);")
-                face_ids.append(face_id)
+                    plane_id = curr_id; curr_id += 1
+                    body_lines.append(f"#{plane_id}=PLANE('',#{axis_id});")
 
-            shell_id = curr_id; curr_id += 1
-            face_list_str = ",".join([f"#{fid}" for fid in face_ids])
-            body_lines.append(f"#{shell_id}=CLOSED_SHELL('',({face_list_str}));")
+                    face_id = curr_id; curr_id += 1
+                    body_lines.append(f"#{face_id}=FACE_SURFACE('',(#{bound_id}),#{plane_id},.T.);")
+                    face_ids.append(face_id)
 
-            solid_id = curr_id; curr_id += 1
-            body_lines.append(f"#{solid_id}=MANIFOLD_SOLID_BREP('{comp_name}',#{shell_id});")
-            solid_ids.append(solid_id)
+                shell_id = curr_id; curr_id += 1
+                face_list_str = ",".join([f"#{fid}" for fid in face_ids])
+                body_lines.append(f"#{shell_id}=CLOSED_SHELL('',({face_list_str}));")
+
+                solid_id = curr_id; curr_id += 1
+                body_lines.append(f"#{solid_id}=MANIFOLD_SOLID_BREP('{shell_name}',#{shell_id});")
+                solid_ids.append(solid_id)
 
         # 組合幾何空間定義與單位指派 (設定為 MILLIMETRE 公釐！)
         solids_str = ",".join([f"#{sid}" for sid in solid_ids])

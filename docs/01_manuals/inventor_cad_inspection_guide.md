@@ -68,7 +68,7 @@ STEP（ISO 10303-21）為國際標準 CAD 交換格式，在 Inventor 中開啟�
    - **長度單位 (Import Units)**：確認為 **「公釐 (Millimeters, mm)」**（檔案內已宣告 `SI_UNIT(.MILLI.,.METRE.)`，系統預設會自動匹配）。
 5. 點擊 **「開啟 (Open)」**。
 6. **成果檢查**：
-   - 模型成功載入於 3D 視圖中，左側瀏覽器樹（Model Browser）會列出 7 個獨立的實體本體（Solid Bodies：`01_base_fuselage_plate`、`02_arms_x_frame` 等）。
+   - 模型成功載入於 3D 視圖中，左側瀏覽器樹（Model Browser）會列出對應之實體本體（Solid Bodies：涵蓋中央航電底板、4 支強化機臂、翔大 H7V1 飛控 PCB 與 MCU 晶片、隔離銅柱、鋰聚電池、4 顆 1404 無刷電機之定子與轉子、4 組 3 吋旋翼，以及前方 15° 向上仰角之 FPV 鏡頭，全機共 47 個嚴格遵循 Euler 流形之獨立實體本體）。
    - 右鍵點選任一本體可選擇「可見性 (Visibility)」隱藏/顯示，或右鍵賦予材料外觀（如「碳纖維 (Carbon Fiber)」、「深綠色塑膠 (Dark Green Plastic)」、「藍色金屬漆 (Blue Metallic)」）。
 
 ---
