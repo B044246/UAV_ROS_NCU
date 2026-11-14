@@ -27,14 +27,14 @@ graph TD
     end
 
     subgraph 模式 B：翔大 H7V1 實體飛控板對接 (實機飛行)
-        BR[ardupilot_drone_core<br/>ardupilot_mavlink_bridge] <-->|MAVLink v2 (921,600 bps)<br/>/dev/ttyACM0 或 TELEM1| H7[翔大 H7V1 飛控板<br/>STM32H743 480MHz<br/>ArduCopter EKF3 + 400Hz PID]
+        BR[ardupilot_drone_core<br/>ardupilot_mavlink_bridge] <-->|MAVLink v2 (921,600 bps)<br/>/dev/ttyACM0 或 SERIAL1 (USART1)| H7[翔大 H7V1 飛控板 (SDMODELH7V1)<br/>STM32H743 480MHz + 128MB Flash<br/>ArduCopter EKF3 + 400Hz PID]
         H7 --> ESC[DShot 電子調速器 & 無刷馬達]
-        H7 --> SENS[雙 IMU / 氣壓計 / GPS / 羅盤]
-        BR -->|/odom (50Hz)| MP
-        BR -->|/odom (50Hz)| HUD
+        H7 --> SENS[BMI270 IMU / BMP280 氣壓計 / 外接 GPS & I2C1 羅盤]
+        BR -->|/odom (50Hz, base_link FLU)| MP
+        BR -->|/odom (50Hz, base_link FLU)| HUD
         BR -->|/battery_state| HUD
-        BR -->|/flight_mode| HUD
-        MP -.->|/cmd_attitude| BR
+        BR -->|/flight_mode & /ardupilot/ekf_healthy| HUD
+        MP -.->|/cmd_vel 或 /cmd_attitude| BR
     end
 ```
 
@@ -192,7 +192,8 @@ ros2 launch drone_description hardware_h7v1.launch.py port:=/dev/ttyUSB0 baud:=9
 - **自動化空間感知與 L1 邊界巡航測試**：`bash run_patrol_test.sh`
 - **自動化一鍵返航 (RTH) 閉環導航測試**：`bash run_rth_test.sh`
 - **獨立即時遙測儀表板 (監看 8-態 FSM、SpoolState、XTE 與空間雷達)**：`bash show_telemetry.sh`
-- **完整技術與操作報告書**：[`docs/01_manuals/boost_full_stack_manual.md`](file:///D:/uav_ros_ncu/docs/01_manuals/boost_full_stack_manual.md) | [`docs/00_index.md`](file:///D:/uav_ros_ncu/docs/00_index.md)
+- **全棧操作教學指引（新手必讀）**：[`docs/01_manuals/h7v1_and_system_operation_guide.md`](file:///D:/uav_ros_ncu/docs/01_manuals/h7v1_and_system_operation_guide.md)（含 H7V1 裸板單板測試、內建 BMI270 IMU 資訊、Mission Planner UDP 14550 透傳、Gazebo FPV 鏡頭視圖與未來加裝硬體教學）
+- **完整技術與硬體手冊**：[`docs/01_manuals/boost_full_stack_manual.md`](file:///D:/uav_ros_ncu/docs/01_manuals/boost_full_stack_manual.md) | [`docs/01_manuals/xiangda_h7v1_handbook.md`](file:///D:/uav_ros_ncu/docs/01_manuals/xiangda_h7v1_handbook.md) | [`docs/00_index.md`](file:///D:/uav_ros_ncu/docs/00_index.md)
 
 ---
 

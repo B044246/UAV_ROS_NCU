@@ -10,8 +10,26 @@ import xacro
 
 def launch_setup(context, *args, **kwargs):
     pkg_path = get_package_share_directory('drone_description')
-    xacro_file = os.path.join(pkg_path, 'urdf', 'quadrotor.urdf.xacro')
-    doc = xacro.process_file(xacro_file)
+    model_name = LaunchConfiguration('model').perform(context).strip()
+    if not model_name.endswith('.xacro'):
+        model_name = f"{model_name}.urdf.xacro"
+
+    if os.path.isabs(model_name) and os.path.isfile(model_name):
+        xacro_file = model_name
+    else:
+        xacro_file = os.path.join(pkg_path, 'urdf', model_name)
+
+    xacro_mappings = {
+        'dry_mass': LaunchConfiguration('dry_mass').perform(context),
+        'battery_mass': LaunchConfiguration('battery_mass').perform(context),
+        'frame_side': LaunchConfiguration('frame_side').perform(context),
+        'wheelbase_diag': LaunchConfiguration('wheelbase_diag').perform(context),
+        'prop_diag_span': LaunchConfiguration('prop_diag_span').perform(context),
+        'prop_radius': LaunchConfiguration('prop_radius').perform(context),
+        'fc_board_size': LaunchConfiguration('fc_board_size').perform(context),
+        'fuselage_width': LaunchConfiguration('fuselage_width').perform(context),
+    }
+    doc = xacro.process_file(xacro_file, mappings=xacro_mappings)
     robot_desc = doc.toprettyxml(indent='  ')
 
     headless_str = LaunchConfiguration('headless').perform(context).lower()
@@ -56,6 +74,9 @@ def launch_setup(context, *args, **kwargs):
             '/quadrotor/cmd_thrust_rotor_3@std_msgs/msg/Float64]gz.msgs.Double',
             '/model/quadrotor/odometry@nav_msgs/msg/Odometry[gz.msgs.Odometry',
             '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock',
+            '/imu/data@sensor_msgs/msg/Imu[gz.msgs.IMU',
+            '/camera/image_raw@sensor_msgs/msg/Image[gz.msgs.Image',
+            '/camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo',
         ],
         remappings=[
             ('/model/quadrotor/odometry', '/odom'),
@@ -75,11 +96,21 @@ def launch_setup(context, *args, **kwargs):
         )
     else:
         ardupilot_pkg_path = get_package_share_directory('ardupilot_drone_core')
-        ardupilot_params = os.path.join(ardupilot_pkg_path, 'config', 'arducopter_params.yaml')
+        params_file_val = LaunchConfiguration('params_file').perform(context).strip()
+        if os.path.isabs(params_file_val) and os.path.isfile(params_file_val):
+            ardupilot_params = params_file_val
+        else:
+            ardupilot_params = os.path.join(ardupilot_pkg_path, 'config', params_file_val)
         controller_node = Node(
             package='ardupilot_drone_core',
             executable='ardupilot_flight_controller_node',
-            parameters=[ardupilot_params],
+            parameters=[
+                ardupilot_params,
+                {
+                    'MOT_THST_HOVER': LaunchConfiguration('hover_thrust'),
+                    'MOT_MAX_THRUST': LaunchConfiguration('max_motor_thrust'),
+                }
+            ],
             output='screen',
             condition=IfCondition(LaunchConfiguration('launch_controller'))
         )
@@ -100,10 +131,15 @@ def launch_setup(context, *args, **kwargs):
         condition=IfCondition(LaunchConfiguration('launch_motor_bridge'))
     )
 
-    # 上層任務導航節點 (自動發送起飛與姿態指令)
+    # 上層任務導航節點 (自動發送起飛與姿態指令，並載入試驗機質量與推力限制)
     mission_planner_node = Node(
         package='drone_mission_planner',
         executable='mission_planner',
+        parameters=[{
+            'mass': LaunchConfiguration('mass'),
+            'min_thrust': LaunchConfiguration('min_thrust'),
+            'max_thrust': LaunchConfiguration('max_thrust'),
+        }],
         output='screen',
         condition=IfCondition(LaunchConfiguration('launch_mission'))
     )
@@ -112,6 +148,9 @@ def launch_setup(context, *args, **kwargs):
     dashboard_node = Node(
         package='drone_mission_planner',
         executable='telemetry_dashboard',
+        parameters=[{
+            'nominal_hover_thrust': LaunchConfiguration('hover_thrust'),
+        }],
         output='screen',
         condition=IfCondition(LaunchConfiguration('launch_dashboard'))
     )
@@ -131,6 +170,16 @@ def launch_setup(context, *args, **kwargs):
 
 def generate_launch_description():
     return LaunchDescription([
+        DeclareLaunchArgument(
+            'model',
+            default_value='quadrotor',
+            description='Drone URDF/Xacro model to load: quadrotor, quadrotor_micro_180, or full path to .xacro'
+        ),
+        DeclareLaunchArgument(
+            'params_file',
+            default_value='arducopter_180_micro_params.yaml',
+            description='ArduPilot controller parameter YAML file in ardupilot_drone_core/config'
+        ),
         DeclareLaunchArgument(
             'headless',
             default_value='false',
@@ -165,6 +214,71 @@ def generate_launch_description():
             'launch_dashboard',
             default_value='false',
             description='Whether to launch the live telemetry HUD dashboard'
+        ),
+        DeclareLaunchArgument(
+            'mass',
+            default_value='0.22',
+            description='Total drone flying mass in kg (0.22 kg AUW: 132g dry + 88g battery)'
+        ),
+        DeclareLaunchArgument(
+            'hover_thrust',
+            default_value='2.16',
+            description='Nominal hover thrust in N (0.22 kg * 9.81 m/s^2 ≈ 2.16 N)'
+        ),
+        DeclareLaunchArgument(
+            'min_thrust',
+            default_value='0.6',
+            description='Minimum total thrust in N'
+        ),
+        DeclareLaunchArgument(
+            'max_thrust',
+            default_value='8.0',
+            description='Maximum total thrust in N'
+        ),
+        DeclareLaunchArgument(
+            'max_motor_thrust',
+            default_value='3.0',
+            description='Maximum single motor thrust in N'
+        ),
+        DeclareLaunchArgument(
+            'dry_mass',
+            default_value='0.132',
+            description='Drone dry mass in kg without battery (default 0.132 kg / 132g)'
+        ),
+        DeclareLaunchArgument(
+            'battery_mass',
+            default_value='0.088',
+            description='Battery mass in kg (default 0.088 kg / 88g)'
+        ),
+        DeclareLaunchArgument(
+            'frame_side',
+            default_value='0.13',
+            description='Frame side length in m (default 0.13 m / 13cm)'
+        ),
+        DeclareLaunchArgument(
+            'wheelbase_diag',
+            default_value='0.18',
+            description='Diagonal motor-to-motor wheelbase in m (default 0.18 m / 18cm)'
+        ),
+        DeclareLaunchArgument(
+            'prop_radius',
+            default_value='0.038',
+            description='Propeller radius in m (default 0.038 m / 3.8cm, 3-inch prop)'
+        ),
+        DeclareLaunchArgument(
+            'fc_board_size',
+            default_value='0.03',
+            description='Flight controller board side length in m (default 0.03 m / 3cm)'
+        ),
+        DeclareLaunchArgument(
+            'prop_diag_span',
+            default_value='0.24',
+            description='Total diagonal span including propellers in m (default 0.24 m / 24cm)'
+        ),
+        DeclareLaunchArgument(
+            'fuselage_width',
+            default_value='0.045',
+            description='Central fuselage and electronics stack plate width in m (default 0.045 m / 4.5cm)'
         ),
         OpaqueFunction(function=launch_setup)
     ])

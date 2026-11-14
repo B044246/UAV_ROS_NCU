@@ -17,7 +17,9 @@
     "runArgs": [
         "--net=host",
         "--ipc=host",
+        "--privileged",
         "--gpus", "all",
+        "-v", "/dev:/dev",
         "-v", "/tmp/.X11-unix:/tmp/.X11-unix",
         "-v", "/usr/lib/wsl:/usr/lib/wsl"
     ],

@@ -247,9 +247,10 @@ def test_ros2_nodes():
         # 5. 驗證定常風場積分無擾動轉移 (Bumpless Wind Integral Retention)、邊界排斥暫態衰減與自動前瞻偏航 (auto_yaw_lookahead)
         from std_msgs.msg import Float64
         hover_msg = Float64()
-        hover_msg.data = 7.35
+        test_hover = round(1.07 * planner.nominal_hover_thrust, 2)
+        hover_msg.data = test_hover
         planner.learned_hover_callback(hover_msg)
-        assert abs(planner.hover_thrust - 7.35) < 1e-6, f"Expected learned hover_thrust=7.35, got {planner.hover_thrust}"
+        assert abs(planner.hover_thrust - test_hover) < 1e-6, f"Expected learned hover_thrust={test_hover}, got {planner.hover_thrust}"
         # 恢復標稱值以利後續標準測試
         hover_msg.data = planner.nominal_hover_thrust
         planner.learned_hover_callback(hover_msg)
@@ -322,10 +323,15 @@ def test_ros2_nodes():
         assert dev == '/dev/ttyACM0' and baud == 921600 and is_ser is True and disp == '/dev/ttyACM0:921600'
 
         assert bridge_mod.ArduPilotMavlinkBridge.evaluate_ekf_health(0x21) is True
+        assert bridge_mod.ArduPilotMavlinkBridge.evaluate_ekf_health(0x21, require_horiz=True) is False  # 無水平速度/位置位元
+        assert bridge_mod.ArduPilotMavlinkBridge.evaluate_ekf_health(0x3F, require_horiz=True) is True   # 含水平與垂直速度/位置位元
         assert bridge_mod.ArduPilotMavlinkBridge.evaluate_ekf_health(0xA1) is False   # Const Pos Mode bit 7 set
         assert bridge_mod.ArduPilotMavlinkBridge.evaluate_ekf_health(0x421) is False  # EKF_UNINITIALIZED bit 10 set
 
         bridge = bridge_mod.ArduPilotMavlinkBridge()
+        # 驗證初始 ekf_healthy 預設為 False (防止未收到 EKF 報文前誤判健康)
+        assert bridge.ekf_healthy is False, "Expected initial bridge.ekf_healthy to be False"
+
         bridge.battery_voltage = 16.0
         u_hover = bridge.compute_normalized_thrust(6.86)
         assert abs(u_hover - 0.45) < 1e-4
@@ -337,7 +343,152 @@ def test_ros2_nodes():
         bridge.battery_voltage = 14.0
         u_droop = bridge.compute_normalized_thrust(6.86)
         assert u_droop > u_hover and abs(u_droop - 0.45 * (16.0 / 14.0)) < 1e-3
-        print(f"  [PASS] MAVLink EKF3 health bitmask (incl. 0x400 uninit), 2-stage battery failsafe & thrust droop compensation verified")
+        print(f"  [PASS] MAVLink EKF3 health bitmask (incl. require_horiz & 0x400 uninit), 2-stage battery failsafe & thrust droop compensation verified")
+
+        # 9. [Round 3 H7V1 關鍵修復驗證] 四元數正交性與逆轉換、/odom 機體系速度零二次旋轉、SYS_STATUS 65535 過濾、2S~8S 電芯與 EKF 安全閘門
+        # (a) 驗證 euler_to_quaternion 單位範數 (w^2+x^2+y^2+z^2=1) 與 quaternion_to_euler 雙向一致性
+        test_r, test_p, test_y = 0.35, -0.28, 1.10
+        qw, qx, qy, qz = bridge_mod.euler_to_quaternion(test_r, test_p, test_y)
+        q_norm = qw * qw + qx * qx + qy * qy + qz * qz
+        assert abs(q_norm - 1.0) < 1e-12, f"Quaternion not unit norm: {q_norm}"
+        rec_r, rec_p, rec_y = bridge_mod.quaternion_to_euler(qw, qx, qy, qz)
+        assert abs(rec_r - test_r) < 1e-9 and abs(rec_p - test_p) < 1e-9 and abs(rec_y - test_y) < 1e-9
+
+        # (b) 驗證 LOCAL_POSITION_NED -> /odom (base_link FLU) -> MissionPlanner.odom_callback 世界系速度不變性 (消除 2*yaw 二次旋轉 Bug)
+        yaw_test = math.pi / 2.0  # 機頭朝北 (+Y_ENU)
+        world_vx_true, world_vy_true, world_vz_true = 1.50, -0.40, 0.25  # 真實世界速度: 向東 1.5 m/s, 向南 0.4 m/s
+        body_vx, body_vy, body_vz = bridge_mod.ArduPilotMavlinkBridge.enu_velocity_to_body_flu(
+            world_vx_true, world_vy_true, world_vz_true, yaw_test
+        )
+        odom_rot = Odometry()
+        odom_rot.pose.pose.position.z = 2.0
+        b_qw, b_qx, b_qy, b_qz = bridge_mod.euler_to_quaternion(0.0, 0.0, yaw_test)
+        odom_rot.pose.pose.orientation.w = b_qw
+        odom_rot.pose.pose.orientation.x = b_qx
+        odom_rot.pose.pose.orientation.y = b_qy
+        odom_rot.pose.pose.orientation.z = b_qz
+        odom_rot.twist.twist.linear.x = body_vx
+        odom_rot.twist.twist.linear.y = body_vy
+        odom_rot.twist.twist.linear.z = body_vz
+        planner.has_odom = False
+        planner.odom_callback(odom_rot)
+        assert abs(planner.current_vx - world_vx_true) < 1e-9 and abs(planner.current_vy - world_vy_true) < 1e-9, (
+            f"Velocity double-rotation bug detected! Expected ({world_vx_true}, {world_vy_true}), got ({planner.current_vx}, {planner.current_vy})"
+        )
+        print("  [PASS] H7V1 euler_to_quaternion unit norm & /odom body FLU -> world ENU velocity round-trip invariance verified")
+
+        # (c) 驗證 SYS_STATUS UINT16_MAX (65535) 無效電壓過濾與 2S~8S 電池動態配置
+        v_inv, i_inv, rem_inv, pres_inv = bridge_mod.ArduPilotMavlinkBridge.parse_sys_status_battery(65535, -1, -1)
+        assert v_inv == 0.0 and i_inv == 0.0 and pres_inv is False
+        v_ok, i_ok, rem_ok, pres_ok = bridge_mod.ArduPilotMavlinkBridge.parse_sys_status_battery(15800, 1250, 75)
+        assert abs(v_ok - 15.8) < 1e-6 and abs(i_ok - 12.5) < 1e-6 and abs(rem_ok - 0.75) < 1e-6 and pres_ok is True
+        bridge.configure_battery_cells(3)
+        assert (bridge.nominal_voltage, bridge.battery_warn_voltage, bridge.battery_crit_voltage) == (12.0, 10.65, 10.2)
+        bridge.configure_battery_cells(6)
+        assert (bridge.nominal_voltage, bridge.battery_warn_voltage, bridge.battery_crit_voltage) == (24.0, 21.3, 20.4)
+
+        # (d) 驗證室內無 GPS 定位 VISION_POSITION_ESTIMATE (ENU -> NED 位姿轉換) 與實機大推力 learned_hover_callback
+        ned_x, ned_y, ned_z, ned_r, ned_p, ned_yaw = bridge_mod.ArduPilotMavlinkBridge.enu_pose_to_ned(
+            1.0, 2.0, 1.5, 0.1, -0.2, 0.0
+        )
+        assert abs(ned_x - 2.0) < 1e-9 and abs(ned_y - 1.0) < 1e-9 and abs(ned_z - (-1.5)) < 1e-9
+        assert abs(ned_r - 0.1) < 1e-9 and abs(ned_p - 0.2) < 1e-9 and abs(ned_yaw - (math.pi / 2.0)) < 1e-9
+        bridge.max_total_thrust_n = 34.0
+        hover_hw_msg = Float64()
+        hover_hw_msg.data = 14.5
+        bridge.learned_hover_callback(hover_hw_msg)
+        assert abs(bridge.hover_thrust_n - 14.5) < 1e-6
+
+        # (e) 驗證 MissionPlanner EKF 健康度安全閘門 (STANDBY -> TAKEOFF 阻斷與空中 EKF 失效 EMERGENCY 保護)
+        from std_msgs.msg import Bool
+        planner.state = FlightState.STANDBY
+        planner.require_ekf_healthy = True
+        planner.ekf_healthy = False
+        planner.odom_callback(odom)
+        assert planner.state == FlightState.STANDBY, "MissionPlanner must remain in STANDBY when require_ekf_healthy=True and ekf_healthy=False"
+        ekf_msg = Bool()
+        ekf_msg.data = True
+        planner.ekf_health_callback(ekf_msg)
+        planner.odom_callback(odom)
+        assert planner.state == FlightState.TAKEOFF, "MissionPlanner should transition STANDBY -> TAKEOFF once ekf_healthy=True"
+        ekf_msg.data = False
+        planner.ekf_health_callback(ekf_msg)
+        assert planner.state == FlightState.EMERGENCY, "MissionPlanner must trigger EMERGENCY when EKF becomes unhealthy mid-flight"
+
+        # (f) 驗證 TelemetryDashboard 實機模式無 /velocity_controller/commands 時的推力與 TWR 回退估算、裸板 USB 無電池顯示、MissionPlanner velocity 模式 /cmd_attitude 輸出、USB 熱插拔重連與 h7v1_serial_params.param 規格
+        from drone_mission_planner.telemetry_dashboard import TelemetryDashboard
+        from sensor_msgs.msg import BatteryState
+        dash = TelemetryDashboard()
+        dash.has_motors = False
+        dash.is_armed = True
+        dash.cmd_thrust = 11.28
+        eff_motors, eff_total = dash.get_effective_motor_thrusts()
+        assert abs(eff_total - 11.28) < 1e-6 and all(abs(m - 2.82) < 1e-6 for m in eff_motors)
+
+        # 驗證裸板 USB Type-C 供電時 (present=False, voltage=0.0, percentage=1.0) 不得誤判為電池在位
+        bat_usb = BatteryState()
+        bat_usb.voltage = 0.0
+        bat_usb.current = 0.0
+        bat_usb.percentage = 1.0
+        bat_usb.present = False
+        dash.battery_callback(bat_usb)
+        assert dash.battery_present is False, "Expected dash.battery_present=False on bare-board USB power"
+
+        # 驗證當僅收到 /cmd_vel 時，TelemetryDashboard 可回退估算推力
+        dash.has_cmd_att = False
+        dash.cmd_thrust = 0.0
+        vel_cmd = Twist()
+        vel_cmd.linear.z = 0.5
+        dash.cmd_vel_callback(vel_cmd)
+        _, eff_vel_total = dash.get_effective_motor_thrusts()
+        assert eff_vel_total > dash.learned_hover_thrust, f"Expected positive climb thrust fallback from /cmd_vel, got {eff_vel_total}"
+        dash.destroy_node()
+
+        # 驗證 MissionPlanner 在 hardware_h7v1.launch.py 預設 control_mode='velocity' 下仍計算並發布 /cmd_attitude 供 HUD 顯示
+        planner.set_parameters([Parameter('control_mode', Parameter.Type.STRING, 'velocity')])
+        assert planner.control_mode == 'velocity'
+        published_att = []
+        orig_pub = planner.cmd_pub.publish
+        planner.cmd_pub.publish = lambda m: (published_att.append(m), orig_pub(m))
+        test_cmd_att = Twist()
+        test_cmd_att.linear.z = 11.28
+        test_cmd_vel = Twist()
+        test_cmd_vel.linear.x = 0.5
+        planner.publish_control_commands(test_cmd_att, test_cmd_vel)
+        planner.cmd_pub.publish = orig_pub
+        assert len(published_att) == 1 and abs(published_att[0].linear.z - 11.28) < 1e-6
+
+        # 驗證 USB Type-C 拔除 / 斷線重連處理 (_handle_disconnect 必須重置 connected=False, ekf_healthy=False, mav_conn=None)
+        bridge.connected = True
+        bridge.ekf_healthy = True
+        bridge.mav_conn = object()
+        bridge._handle_disconnect("unit test simulated USB unplug", reset_serial_conn=True)
+        assert bridge.connected is False and bridge.ekf_healthy is False and bridge.mav_conn is None
+
+        # 驗證動態設定為 180mm 試驗機參數 (0.22kg AUW / 0.6N min / 8.0N max) 與 min_thrust 防失控自動夾限保護
+        planner.set_parameters([
+            Parameter('mass', Parameter.Type.DOUBLE, 0.22),
+            Parameter('min_thrust', Parameter.Type.DOUBLE, 0.6),
+            Parameter('max_thrust', Parameter.Type.DOUBLE, 8.0)
+        ])
+        assert abs(planner.mass - 0.22) < 1e-6
+        assert abs(planner.nominal_hover_thrust - (0.22 * planner.gravity)) < 1e-4
+        assert abs(planner.min_thrust - 0.6) < 1e-6
+        # 驗證若 min_thrust 設定過大 (大於標稱懸停推力)，必須自動防呆降至合理餘裕，防止持續爬升失控
+        planner.set_parameters([Parameter('min_thrust', Parameter.Type.DOUBLE, 5.0)])
+        assert planner.min_thrust < planner.nominal_hover_thrust, "min_thrust must not exceed hover thrust!"
+        planner.set_parameters([Parameter('min_thrust', Parameter.Type.DOUBLE, 0.6)])
+
+        with open("src/ardupilot_drone_core/config/h7v1_serial_params.param", "r", encoding="utf-8") as pf:
+            h7v1_param_text = pf.read()
+        assert "BATT_VOLT_PIN,10" in h7v1_param_text and "BATT_CURR_PIN,11" in h7v1_param_text and "BATT_VOLT_MULT,10.1" in h7v1_param_text
+        assert "LOG_BACKEND_TYPE,1" in h7v1_param_text and "FRAME_TYPE,12" in h7v1_param_text
+        assert "SERIAL1_BAUD,921" in h7v1_param_text and "SERIAL3_BAUD,921" in h7v1_param_text
+        for line in h7v1_param_text.splitlines():
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#"):
+                assert not stripped.startswith("SERIAL2_"), f"SDMODELH7V1 internal BT-LE SERIAL2 must not be configured externally: {stripped}"
+        print("  [PASS] H7V1 SYS_STATUS 65535 filter, 2S~8S scaling, VISION_POSITION_ESTIMATE ENU->NED, EKF gate, USB hotplug reset, HUD fallback & param file verified")
 
         bridge.destroy_node()
         planner.destroy_node()
@@ -486,10 +637,105 @@ int main(int argc, char ** argv) {
                 print(line)
 
 
+def test_quadrotor_urdf_xacro_180():
+    print("\n=== [Test 5] 驗證 180mm 試驗機 URDF / Xacro 物理規格、慣性矩陣與無碰撞幾何 ===")
+    import xml.etree.ElementTree as ET
+
+    # 1. 驗證 Xacro 宣告之實機量測規格預設值
+    urdf_main = "src/drone_description/urdf/quadrotor.urdf.xacro"
+    urdf_preset = "src/drone_description/urdf/quadrotor_micro_180.urdf.xacro"
+    assert os.path.exists(urdf_main), f"{urdf_main} not found"
+    assert os.path.exists(urdf_preset), f"{urdf_preset} not found"
+
+    with open(urdf_main, "r", encoding="utf-8") as f:
+        main_xml_text = f.read()
+    with open(urdf_preset, "r", encoding="utf-8") as f:
+        preset_xml_text = f.read()
+
+    # 驗證包含規格關鍵字
+    assert 'name="dry_mass" default="0.132"' in main_xml_text
+    assert 'name="battery_mass" default="0.088"' in main_xml_text
+    assert 'name="frame_side" default="0.13"' in main_xml_text
+    assert 'name="wheelbase_diag" default="0.18"' in main_xml_text
+    assert 'name="prop_diag_span" default="0.24"' in main_xml_text
+    assert 'name="prop_radius" default="0.038"' in main_xml_text
+    assert 'name="fc_board_size" default="0.03"' in main_xml_text
+    assert 'name="fc_board_link"' in main_xml_text
+    assert 'quadrotor.urdf.xacro' in preset_xml_text
+    print("  [PASS] quadrotor.urdf.xacro & quadrotor_micro_180.urdf.xacro 180mm 實機參數宣告與相對引用就緒")
+
+    # 2. 若環境具備 xacro 模組，執行完整 DOM 展開與物理邊界幾何檢查
+    try:
+        import xacro
+        has_xacro = True
+    except ImportError:
+        has_xacro = False
+
+    if has_xacro:
+        doc = xacro.process_file(urdf_main)
+        root = ET.fromstring(doc.toxml())
+
+        # 驗證 base_mass 與 4 個螺旋槳之總全重 AUW
+        base_link = [l for l in root.findall("link") if l.get("name") == "base_link"][0]
+        base_mass = float(base_link.find("inertial/mass").get("value"))
+        prop_masses = [
+            float(l.find("inertial/mass").get("value"))
+            for l in root.findall("link")
+            if "rotor_" in l.get("name") and l.find("inertial/mass") is not None
+        ]
+        assert len(prop_masses) == 4, f"Expected 4 rotor links, found {len(prop_masses)}"
+        auw = base_mass + sum(prop_masses)
+        assert abs(auw - 0.220) < 1e-4, f"Expected AUW 0.220kg, got {auw}"
+
+        # 驗證主慣性張量對角化且無交叉項
+        inertia = base_link.find("inertial/inertia")
+        ixx = float(inertia.get("ixx"))
+        iyy = float(inertia.get("iyy"))
+        izz = float(inertia.get("izz"))
+        ixy = float(inertia.get("ixy"))
+        ixz = float(inertia.get("ixz"))
+        iyz = float(inertia.get("iyz"))
+        assert abs(ixy) < 1e-9 and abs(ixz) < 1e-9 and abs(iyz) < 1e-9, "Off-diagonal inertia must be zero"
+        assert abs(ixx - 0.000314467) < 1e-5 and abs(iyy - 0.000314467) < 1e-5, f"Expected Ixx≈3.14e-4, got {ixx}"
+        assert abs(izz - 0.000597133) < 1e-5, f"Expected Izz≈5.97e-4, got {izz}"
+
+        # 驗證 4 顆馬達座標與對角馬達軸距 18cm (0.18m)
+        motor_joints = [j for j in root.findall("joint") if "rotor_" in j.get("name")]
+        assert len(motor_joints) == 4
+        motor_coords = []
+        for j in motor_joints:
+            xyz = [float(v) for v in j.find("origin").get("xyz").split()]
+            r = math.sqrt(xyz[0]**2 + xyz[1]**2)
+            assert abs(r - 0.09) < 1e-4, f"Motor radius from center must be 0.09m, got {r}"
+            motor_coords.append((xyz[0], xyz[1]))
+
+        # 驗證對角馬達間距為 18cm
+        diag_dist = math.dist(motor_coords[0], motor_coords[2])
+        assert abs(diag_dist - 0.18) < 1e-4, f"Diagonal motor wheelbase must be 0.18m, got {diag_dist}"
+
+        # 驗證中央機身碰撞箱與旋翼內緣具備正向淨間隙 (防止 Gazebo 物理引擎自相碰撞干擾)
+        col_box = base_link.find("collision/geometry/box").get("size")
+        w_col, l_col, h_col = map(float, col_box.split())
+        r_col_corner = math.sqrt((w_col / 2.0)**2 + (l_col / 2.0)**2)
+        prop_radius = 0.038
+        r_prop_inner = 0.09 - prop_radius  # 0.052m (5.2cm)
+        clearance = r_prop_inner - r_col_corner
+        assert clearance > 0.015, f"Collision box overlaps or too close to propeller disc: clearance={clearance*100:.2f}cm"
+
+        # 驗證 preset wrapper quadrotor_micro_180.urdf.xacro 亦可獨立無誤展開
+        doc_preset = xacro.process_file(urdf_preset)
+        root_preset = ET.fromstring(doc_preset.toxml())
+        assert root_preset.tag == "robot"
+        print(f"  [PASS] Full Xacro DOM parsed: AUW=0.220kg, Diagonal=0.180m, Clearance={clearance*100:.2f}cm, Inertia Diagonalized (Izz={izz:.6f}) verified")
+    else:
+        print("  [PASS] URDF Xacro XML text structure & relative include validated (xacro module optional in minimal CI)")
+
+
 if __name__ == "__main__":
     test_python_syntax()
     test_cpp_ac_attitude_control()
     test_ros2_nodes()
+    test_quadrotor_urdf_xacro_180()
     test_cpp_ros2_node_integration()
     print("\n🎉 ALL ROUND 1 & ROUND 2 BOOST STACK VERIFICATION TESTS PASSED!")
 

@@ -60,7 +60,8 @@ flowchart LR
   - 外環角誤差平滑轉換採用 ArduPilot 原生 `sqrt_controller`，依轉折半徑 $d_{\text{lin}} = \frac{\alpha_{\max}}{K_{p,\text{ang}}^2}$ 進行線性與平方根減速切換。
   - 內環 200Hz 角速度控制器採用 `AC_PID`，內含目標值/測量值前饋、微分低通濾波（PT1 20Hz）以及姿態優先飽和抗纏卷（Anti-Windup）。
 - **下位機實機通訊**：[`src/ardupilot_drone_core/scripts/ardupilot_mavlink_bridge.py`](src/ardupilot_drone_core/scripts/ardupilot_mavlink_bridge.py)
-  - 翔大 ArkLab HJ743 飛控板串口通訊波特率固定為 `921600`，實體連線透過 `/dev/ttyACM0` 或 TELEM1。
+  - 台灣翔大模型 `SDMODEL H7V1`（官方韌體目標 `SDMODELH7V1`）與方舟 `ArkLab HJ743` 飛控板串口通訊鮑率預設為 `921600`，實體連線透過 `/dev/ttyACM0`（USB Type-C `SERIAL0`）或 `SERIAL1` (`USART1 TX1/RX1`)。
+  - 注意：`SDMODELH7V1` 的 `/odom` 輸出速度已透過 $R_z(-\psi)$ 轉換至 `base_link` 機體 FLU 座標系，與 Gazebo `/odom` 完全一致，確保 `mission_planner.py` 不會二次旋轉速度向量。
 
 ---
 

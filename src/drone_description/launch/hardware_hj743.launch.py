@@ -73,12 +73,31 @@ def generate_launch_description():
         description='Control mode for ArkLab HJ743: velocity (400Hz EKF3 GUIDED velocity loop) or attitude'
     )
 
+    board_name_arg = DeclareLaunchArgument(
+        'board_name',
+        default_value='ArkLab HJ743',
+        description='Flight controller board display name for logs and HUD'
+    )
+
+    mass_arg = DeclareLaunchArgument(
+        'mass',
+        default_value='1.15',
+        description='Total physical drone mass in kg'
+    )
+
+    require_ekf_healthy_arg = DeclareLaunchArgument(
+        'require_ekf_healthy',
+        default_value='true',
+        description='Require /ardupilot/ekf_healthy before MissionPlanner transitions STANDBY -> TAKEOFF'
+    )
+
     # 1. ArkLab HJ743 MAVLink 雙向通訊橋接節點
     mavlink_bridge_node = Node(
         package='ardupilot_drone_core',
         executable='ardupilot_mavlink_bridge.py',
         name='ardupilot_mavlink_bridge',
         parameters=[{
+            'board_name': LaunchConfiguration('board_name'),
             'port': LaunchConfiguration('port'),
             'baud': LaunchConfiguration('baud'),
             'fcu_url': LaunchConfiguration('fcu_url'),
@@ -98,6 +117,9 @@ def generate_launch_description():
         package='drone_mission_planner',
         executable='telemetry_dashboard',
         name='telemetry_dashboard',
+        parameters=[{
+            'board_name': LaunchConfiguration('board_name'),
+        }],
         output='screen',
         condition=IfCondition(LaunchConfiguration('launch_dashboard'))
     )
@@ -119,6 +141,8 @@ def generate_launch_description():
         parameters=[{
             'takeoff_altitude': LaunchConfiguration('takeoff_altitude'),
             'control_mode': LaunchConfiguration('control_mode'),
+            'mass': LaunchConfiguration('mass'),
+            'require_ekf_healthy': LaunchConfiguration('require_ekf_healthy'),
         }],
         output='screen',
         condition=IfCondition(LaunchConfiguration('launch_mission'))
@@ -134,6 +158,9 @@ def generate_launch_description():
         takeoff_altitude_arg,
         auto_arm_arg,
         control_mode_arg,
+        board_name_arg,
+        mass_arg,
+        require_ekf_healthy_arg,
         mavlink_bridge_node,
         dashboard_node,
         teleop_node,

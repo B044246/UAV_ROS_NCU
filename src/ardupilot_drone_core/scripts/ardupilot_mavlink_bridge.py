@@ -22,14 +22,15 @@ ArduPilot MAVLink / SITL / ArkLab HJ743 (STM32H743) & 翔大 H7V1 實體飛控�
 
 import math
 import os
+import socket
 import time
 import rclpy
 from rclpy.node import Node
 from rcl_interfaces.msg import SetParametersResult
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import Twist, Vector3Stamped, PoseStamped
 from nav_msgs.msg import Odometry
-from sensor_msgs.msg import BatteryState
-from std_msgs.msg import Float64, String, Bool
+from sensor_msgs.msg import BatteryState, Imu
+from std_msgs.msg import Float64, String, Bool, Float64MultiArray
 
 try:
     from pymavlink import mavutil
@@ -39,7 +40,7 @@ except ImportError:
 
 
 def euler_to_quaternion(roll: float, pitch: float, yaw: float):
-    """將歐拉角 (Roll, Pitch, Yaw) 轉為四元數 (w, x, y, z)"""
+    """將歐拉角 (Roll, Pitch, Yaw) 轉為單位四元數 (w, x, y, z) [ZYX Intrinsic]"""
     cy = math.cos(yaw * 0.5)
     sy = math.sin(yaw * 0.5)
     cp = math.cos(pitch * 0.5)
@@ -50,8 +51,26 @@ def euler_to_quaternion(roll: float, pitch: float, yaw: float):
     w = cr * cp * cy + sr * sp * sy
     x = sr * cp * cy - cr * sp * sy
     y = cr * sp * cy + sr * cp * sy
-    z = cr * cp * sy - sr * cp * cy
+    z = cr * cp * sy - sr * sp * cy
     return w, x, y, z
+
+
+def quaternion_to_euler(w: float, x: float, y: float, z: float):
+    """將四元數 (w, x, y, z) 轉為歐拉角 (roll, pitch, yaw) [rad]"""
+    sinr_cosp = 2.0 * (w * x + y * z)
+    cosr_cosp = 1.0 - 2.0 * (x * x + y * y)
+    roll = math.atan2(sinr_cosp, cosr_cosp)
+
+    sinp = 2.0 * (w * y - z * x)
+    if abs(sinp) >= 1.0:
+        pitch = math.copysign(math.pi * 0.5, sinp)
+    else:
+        pitch = math.asin(sinp)
+
+    siny_cosp = 2.0 * (w * z + x * y)
+    cosy_cosp = 1.0 - 2.0 * (y * y + z * z)
+    yaw = math.atan2(siny_cosp, cosy_cosp)
+    return roll, pitch, yaw
 
 
 class ArduPilotMavlinkBridge(Node):
@@ -62,20 +81,31 @@ class ArduPilotMavlinkBridge(Node):
         self.declare_parameter('port', '/dev/ttyACM0')
         self.declare_parameter('baud', 921600)
         self.declare_parameter('fcu_url', '')
+        self.declare_parameter('board_name', '翔大 H7V1 (SDMODELH7V1)')
         self.declare_parameter('odom_topic', '/odom')
+        self.declare_parameter('vision_odom_topic', '/vision_odom')
+        self.declare_parameter('enable_vision_odom', True)
         self.declare_parameter('takeoff_altitude', 2.0)
         self.declare_parameter('auto_arm_and_takeoff', False)
         self.declare_parameter('stream_rate_attitude', 50)
         self.declare_parameter('stream_rate_position', 50)
         self.declare_parameter('stream_rate_extra', 10)
+        self.declare_parameter('stream_rate_raw_sensors', 50)
+        self.declare_parameter('stream_rate_rc_channels', 20)
+        self.declare_parameter('enable_gcs_forward', True)
+        self.declare_parameter('gcs_url', '127.0.0.1:14550')
+        self.declare_parameter('imu_topic', '/imu/data')
+        self.declare_parameter('imu_raw_topic', '/imu/data_raw')
         # 控制通道仲裁模式：'velocity' (預設，使用 /cmd_vel GUIDED 速度閉環)、'attitude' (使用 /cmd_attitude 姿態油門)、'auto'
         self.declare_parameter('control_mode', 'velocity')
+        self.declare_parameter('ekf_require_horiz', False)
 
-        # 動態推力標定與電池電壓補償參數 (消除硬編碼 13.72N 風險)
+        # 動態推力標定與電池電壓補償參數 (支援 SDMODELH7V1 2S~8S LiPo 動態電芯配置)
         self.declare_parameter('hover_thrust_n', 6.86)
         self.declare_parameter('hover_thrust_ratio', 0.45)
         self.declare_parameter('max_total_thrust_n', 16.0)
         self.declare_parameter('battery_comp_enabled', True)
+        self.declare_parameter('battery_cells', 4)
         self.declare_parameter('nominal_voltage', 16.0)
         self.declare_parameter('battery_warn_voltage', 14.2)
         self.declare_parameter('battery_crit_voltage', 13.6)
@@ -84,22 +114,42 @@ class ArduPilotMavlinkBridge(Node):
         self.port = str(self.get_parameter('port').value).strip()
         self.baud = int(self.get_parameter('baud').value)
         fcu_url_param = str(self.get_parameter('fcu_url').value).strip()
+        self.board_name = str(self.get_parameter('board_name').value).strip()
         self.odom_topic = self.get_parameter('odom_topic').value
+        self.vision_odom_topic = str(self.get_parameter('vision_odom_topic').value).strip()
+        self.enable_vision_odom = bool(self.get_parameter('enable_vision_odom').value)
         self.takeoff_alt = float(self.get_parameter('takeoff_altitude').value)
         self.auto_arm = bool(self.get_parameter('auto_arm_and_takeoff').value)
         self.rate_att = int(self.get_parameter('stream_rate_attitude').value)
         self.rate_pos = int(self.get_parameter('stream_rate_position').value)
         self.rate_ext = int(self.get_parameter('stream_rate_extra').value)
+        self.rate_raw = int(self.get_parameter('stream_rate_raw_sensors').value)
+        self.rate_rc = int(self.get_parameter('stream_rate_rc_channels').value)
+        self.enable_gcs_forward = bool(self.get_parameter('enable_gcs_forward').value)
+        self.gcs_url = str(self.get_parameter('gcs_url').value).strip()
+        self.imu_topic = str(self.get_parameter('imu_topic').value).strip()
+        self.imu_raw_topic = str(self.get_parameter('imu_raw_topic').value).strip()
         self.control_mode = str(self.get_parameter('control_mode').value).strip().lower()
+        self.ekf_require_horiz = bool(self.get_parameter('ekf_require_horiz').value)
 
         self.hover_thrust_n = float(self.get_parameter('hover_thrust_n').value)
         self.hover_thrust_ratio = float(self.get_parameter('hover_thrust_ratio').value)
         self.max_total_thrust_n = float(self.get_parameter('max_total_thrust_n').value)
         self.battery_comp_enabled = bool(self.get_parameter('battery_comp_enabled').value)
+        self.battery_cells = int(self.get_parameter('battery_cells').value)
         self.nominal_voltage = float(self.get_parameter('nominal_voltage').value)
         self.battery_warn_voltage = float(self.get_parameter('battery_warn_voltage').value)
         self.battery_crit_voltage = float(self.get_parameter('battery_crit_voltage').value)
         self.auto_rtl_on_crit = bool(self.get_parameter('auto_rtl_on_critical_battery').value)
+
+        # 若使用者指定了非 4S 之 battery_cells (如 2S/3S/6S) 且電壓閾值仍為 4S 預設值 (16.0V / 14.2~14.4V / 13.6V)，自動按電芯數比例縮放
+        if self.battery_cells != 4 and 2 <= self.battery_cells <= 8:
+            if (
+                abs(self.nominal_voltage - 16.0) < 1e-3
+                and abs(self.battery_warn_voltage - 14.3) < 0.15
+                and abs(self.battery_crit_voltage - 13.6) < 1e-3
+            ):
+                self.configure_battery_cells(self.battery_cells)
 
         # 解析實體串口與網路連線 URI (注意：pymavlink 對實體串口必須傳入純裝置路徑如 /dev/ttyACM0 與 baud，不可加 :921600 否則會被誤判為 UDP host:port)
         self.device_or_url, self.baud, self.is_serial, self.fcu_url = self._resolve_endpoint(
@@ -111,12 +161,20 @@ class ArduPilotMavlinkBridge(Node):
         # ROS 2 發布者
         self.odom_pub = self.create_publisher(Odometry, self.odom_topic, 10)
         self.sitl_odom_pub = self.create_publisher(Odometry, '/ardupilot/sitl_odom', 10)
+        self.imu_pub = self.create_publisher(Imu, self.imu_topic, 10)
+        self.imu_raw_pub = self.create_publisher(Imu, self.imu_raw_topic, 10)
+        self.attitude_pub = self.create_publisher(Vector3Stamped, '/ardupilot/attitude', 10)
+        self.pose_pub = self.create_publisher(PoseStamped, '/ardupilot/pose', 10)
+        self.motor_pub = self.create_publisher(Float64MultiArray, '/ardupilot/motor_outputs', 10)
+        self.esc_pub = self.create_publisher(Float64MultiArray, '/ardupilot/esc_telemetry', 10)
         self.battery_pub = self.create_publisher(BatteryState, '/battery_state', 10)
         self.mode_pub = self.create_publisher(String, '/flight_mode', 10)
         self.armed_pub = self.create_publisher(Bool, '/ardupilot/armed_state', 10)
         self.spool_pub = self.create_publisher(String, '/ardupilot/spool_state', 10)
         self.ekf_pub = self.create_publisher(Bool, '/ardupilot/ekf_healthy', 10)
         self.status_pub = self.create_publisher(String, '/ardupilot/status', 10)
+        self.rangefinder_pub = self.create_publisher(Float64, '/ardupilot/rangefinder', 10)
+        self.optflow_pub = self.create_publisher(Twist, '/ardupilot/optical_flow', 10)
 
         # ROS 2 訂閱者
         self.teleop_sub = self.create_subscription(
@@ -131,8 +189,10 @@ class ArduPilotMavlinkBridge(Node):
             Bool, '/ardupilot/cmd_arm', self.arm_cmd_callback, 10)
         self.hover_learn_sub = self.create_subscription(
             Float64, '/ardupilot/learned_hover_thrust', self.learned_hover_callback, 10)
+        self.vision_odom_sub = self.create_subscription(
+            Odometry, self.vision_odom_topic, self.vision_odom_callback, 10)
 
-        # 狀態內部變數
+        # 狀態內部變數 (ekf_healthy 初始預設為 False，待收到 EKF_STATUS_REPORT 確認收斂後轉為 True)
         self.mav_conn = None
         self.connected = False
         self.is_armed = False
@@ -142,9 +202,11 @@ class ArduPilotMavlinkBridge(Node):
         self.battery_voltage = 0.0
         self.battery_alert_state = "OK"
         self.ekf_flags = 0
-        self.ekf_healthy = True
+        self.ekf_healthy = False
+        self.ekf_nav_ready = False
         self.gps_fix_type = 0
         self.gps_satellites = 0
+        self.rangefinder_dist_m = 0.0
         self._waiting_serial_logged = False
 
         # EKF3 狀態緩存 (ENU 座標系)
@@ -160,6 +222,22 @@ class ArduPilotMavlinkBridge(Node):
         self.roll_rate = 0.0
         self.pitch_rate = 0.0
         self.yaw_rate = 0.0
+
+        # IMU 狀態緩存 (FLU 機體系: 前-左-上)
+        self.imu_ax = 0.0
+        self.imu_ay = 0.0
+        self.imu_az = 9.80665
+        self.imu_gx = 0.0
+        self.imu_gy = 0.0
+        self.imu_gz = 0.0
+        self.motor_pwms = [1000.0, 1000.0, 1000.0, 1000.0]
+        self.esc_rpms = [0.0, 0.0, 0.0, 0.0]
+
+        # 地面站 (GCS) UDP 雙向透傳 Socket
+        self.gcs_sock = None
+        self.gcs_addr = None
+        if self.enable_gcs_forward:
+            self._init_gcs_socket()
 
         if not HAS_PYMAVLINK:
             self.get_logger().error(
@@ -194,7 +272,7 @@ class ArduPilotMavlinkBridge(Node):
         return target, baud, False, target
 
     @staticmethod
-    def evaluate_ekf_health(flags: int) -> bool:
+    def evaluate_ekf_health(flags: int, require_horiz: bool = False) -> bool:
         """
         評估 ArduPilot EKF_STATUS_REPORT 旗標健康度：
         bit 0 (1): EKF_ATTITUDE
@@ -205,12 +283,67 @@ class ArduPilotMavlinkBridge(Node):
         bit 5 (32): EKF_POS_VERT_ABS
         bit 7 (128): EKF_CONST_POS_MODE (若為 1 代表無有效水平速度/位置估測)
         bit 10 (1024): EKF_UNINITIALIZED (若為 1 代表 EKF 尚未完成初始化)
+        當 require_horiz=True (例如 GUIDED / LOITER / RTL 水平速度/位置閉環模式) 時，
+        額外要求水平速度 (0x02) 與水平相對/絕對位置 (0x08 或 0x10) 有效。
         """
         attitude_ok = bool(flags & 0x01)
         vert_ok = bool(flags & 0x20) or bool(flags & 0x04)
+        horiz_ok = bool(flags & 0x02) and (bool(flags & 0x08) or bool(flags & 0x10))
         const_pos_mode = bool(flags & 0x80)
         uninitialized = bool(flags & 0x400)
-        return attitude_ok and vert_ok and (not const_pos_mode) and (not uninitialized)
+        base_ok = attitude_ok and vert_ok and (not const_pos_mode) and (not uninitialized)
+        return (base_ok and horiz_ok) if require_horiz else base_ok
+
+    @staticmethod
+    def parse_sys_status_battery(voltage_mv: int, current_ca: int, remaining_pct: int):
+        """
+        安全解析 MAVLink SYS_STATUS 電量欄位：
+        - voltage_battery 為 uint16 (mV)，ArduPilot 未偵測或無效時回傳 65535 (UINT16_MAX) 或 0
+        - current_battery 為 int16 (10mA = cA)，未配備電流計時回傳 -1
+        - battery_remaining 為 int8 (%)，未估測時回傳 -1
+        """
+        v_raw = int(voltage_mv)
+        c_raw = int(current_ca)
+        r_raw = int(remaining_pct)
+
+        voltage = (float(v_raw) / 1000.0) if (0 < v_raw < 65535) else 0.0
+        current = (float(c_raw) / 100.0) if c_raw >= 0 else 0.0
+        percentage = (float(r_raw) / 100.0) if (0 <= r_raw <= 100) else 1.0
+        present = voltage > 5.0
+        return voltage, current, percentage, present
+
+    @staticmethod
+    def enu_pose_to_ned(x_enu: float, y_enu: float, z_enu: float, roll_enu: float, pitch_enu: float, yaw_enu: float):
+        """將 ROS 2 ENU 位姿 (x_east, y_north, z_up, roll, pitch, yaw) 轉為 ArduPilot NED 位姿"""
+        x_north = float(y_enu)
+        y_east = float(x_enu)
+        z_down = float(-z_enu)
+        roll_ned = float(roll_enu)
+        pitch_ned = float(-pitch_enu)
+        yaw_ned = math.atan2(math.sin(-yaw_enu + math.pi * 0.5), math.cos(-yaw_enu + math.pi * 0.5))
+        return x_north, y_east, z_down, roll_ned, pitch_ned, yaw_ned
+
+    @staticmethod
+    def enu_velocity_to_body_flu(vx_enu: float, vy_enu: float, vz_enu: float, yaw_enu: float):
+        """
+        將世界座標系速度 (World ENU: vx_east, vy_north, vz_up)
+        經由 R_z(-ψ) 旋轉轉換為機體座標系速度 (Body FLU / child_frame_id='base_link')，
+        確保符合 ROS REP 103 nav_msgs/Odometry 規範並避免上層 mission_planner 二次旋轉。
+        """
+        cos_y = math.cos(yaw_enu)
+        sin_y = math.sin(yaw_enu)
+        vx_body = float(vx_enu) * cos_y + float(vy_enu) * sin_y
+        vy_body = -float(vx_enu) * sin_y + float(vy_enu) * cos_y
+        vz_body = float(vz_enu)
+        return vx_body, vy_body, vz_body
+
+    def configure_battery_cells(self, cells: int):
+        """依據 LiPo 電芯串數 (2S~8S) 自動計算標稱電壓、低電壓警告與嚴重低電壓返航門檻"""
+        c = max(2, min(8, int(cells)))
+        self.battery_cells = c
+        self.nominal_voltage = round(c * 4.0, 2)
+        self.battery_warn_voltage = round(c * 3.55, 2)
+        self.battery_crit_voltage = round(c * 3.40, 2)
 
     def evaluate_battery_alert(self, voltage: float) -> str:
         """評估電池電壓兩階段安全警報：OK / LOW_WARN / CRITICAL_RTL"""
@@ -223,15 +356,22 @@ class ArduPilotMavlinkBridge(Node):
         return "OK"
 
     def learned_hover_callback(self, msg: Float64):
-        """同步線上學習之懸停推力基準值 (N)"""
+        """同步線上學習之懸停推力基準值 (N)，動態依據 max_total_thrust_n 調整夾限以支援實機大載重"""
         val = float(msg.data)
-        if math.isfinite(val) and 4.0 <= val <= 12.0:
+        max_allowed = max(12.0, 0.85 * self.max_total_thrust_n)
+        if math.isfinite(val) and 1.5 <= val <= max_allowed:
             self.hover_thrust_n = val
 
     def _on_parameter_change(self, params):
         for param in params:
             if param.name == 'control_mode':
                 self.control_mode = str(param.value).strip().lower()
+            elif param.name == 'board_name':
+                self.board_name = str(param.value).strip()
+            elif param.name == 'ekf_require_horiz':
+                self.ekf_require_horiz = bool(param.value)
+            elif param.name == 'enable_vision_odom':
+                self.enable_vision_odom = bool(param.value)
             elif param.name == 'hover_thrust_n':
                 self.hover_thrust_n = float(param.value)
             elif param.name == 'hover_thrust_ratio':
@@ -240,6 +380,8 @@ class ArduPilotMavlinkBridge(Node):
                 self.max_total_thrust_n = float(param.value)
             elif param.name == 'battery_comp_enabled':
                 self.battery_comp_enabled = bool(param.value)
+            elif param.name == 'battery_cells':
+                self.configure_battery_cells(int(param.value))
             elif param.name == 'nominal_voltage':
                 self.nominal_voltage = float(param.value)
             elif param.name == 'battery_warn_voltage':
@@ -248,7 +390,58 @@ class ArduPilotMavlinkBridge(Node):
                 self.battery_crit_voltage = float(param.value)
             elif param.name == 'auto_rtl_on_critical_battery':
                 self.auto_rtl_on_crit = bool(param.value)
+            elif param.name == 'enable_gcs_forward':
+                self.enable_gcs_forward = bool(param.value)
+                if self.enable_gcs_forward and self.gcs_sock is None:
+                    self._init_gcs_socket()
+            elif param.name == 'gcs_url':
+                self.gcs_url = str(param.value).strip()
+                if self.enable_gcs_forward:
+                    self._init_gcs_socket()
         return SetParametersResult(successful=True, reason="MAVLink bridge parameters updated")
+
+    def _init_gcs_socket(self):
+        """初始化與外部地面站 (Mission Planner / QGroundControl) 通訊之非阻塞 UDP Socket"""
+        try:
+            if self.gcs_sock is not None:
+                try:
+                    self.gcs_sock.close()
+                except Exception:
+                    pass
+            parts = self.gcs_url.replace('udpout:', '').replace('udp:', '').split(':')
+            host = parts[0] if parts[0] else '127.0.0.1'
+            port = int(parts[1]) if len(parts) > 1 else 14550
+            self.gcs_addr = (host, port)
+            self.wsl_host_ip = None
+
+            # 若在 WSL2 環境且 host 為 127.0.0.1/localhost，讀取 Windows 宿主機虛擬網路 IP
+            if host in ('127.0.0.1', 'localhost', '0.0.0.0') and os.path.exists('/etc/resolv.conf'):
+                try:
+                    with open('/etc/resolv.conf', 'r') as rf:
+                        for line in rf:
+                            if line.strip().startswith('nameserver'):
+                                self.wsl_host_ip = line.strip().split()[1]
+                                break
+                except Exception:
+                    pass
+
+            self.gcs_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self.gcs_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                self.gcs_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            except Exception:
+                pass
+            # 顯式綁定本地通訊埠以避免 Windows 環境在尚未 sendto 前呼叫 recvfrom 觸發 WinError 10022 (WSAEINVAL)
+            try:
+                self.gcs_sock.bind(('0.0.0.0', 0))
+            except Exception:
+                pass
+            self.gcs_sock.setblocking(False)
+            extra_hint = f" (WSL2 Windows 宿主機 IP: {self.wsl_host_ip})" if self.wsl_host_ip else ""
+            self.get_logger().info(f"📡 已啟動地面站 (GCS) UDP 雙向透傳: 轉發至 {host}:{port}{extra_hint}")
+        except Exception as e:
+            self.get_logger().warn(f"⚠️ 初始化 GCS 轉發 Socket 失敗: {e}")
+            self.gcs_sock = None
 
     def connect_mavlink(self):
         """建立 MAVLink 連線 (支援實體串口 /dev/ttyACM0 熱插拔待命與 UDP/TCP 連線)"""
@@ -264,7 +457,7 @@ class ArduPilotMavlinkBridge(Node):
         try:
             self._waiting_serial_logged = False
             self.get_logger().info(
-                f"🔗 正在連接 ArkLab HJ743 / ArduPilot 飛控 ({self.fcu_url} | 模式: {self.control_mode})..."
+                f"🔗 正在連接 {self.board_name} / ArduPilot 飛控 ({self.fcu_url} | 模式: {self.control_mode})..."
             )
             self.mav_conn = mavutil.mavlink_connection(self.device_or_url, baud=self.baud, autoreconnect=True)
             self.get_logger().info("⏳ 等待 ArduPilot MAVLink Heartbeat 心跳包中...")
@@ -273,7 +466,7 @@ class ArduPilotMavlinkBridge(Node):
             self.get_logger().error(f"❌ MAVLink 連線初始化失敗: {e}")
 
     def request_message_streams(self):
-        """向 HJ743 請求定頻資料串流 (Stream Rates)，確保上位機即時取得姿態與狀態"""
+        """向 翔大 H7V1 / ArkLab HJ743 請求定頻資料串流 (Stream Rates)，確保上位機即時取得姿態與狀態"""
         if self.mav_conn is None:
             return
 
@@ -299,22 +492,68 @@ class ArduPilotMavlinkBridge(Node):
                 mavutil.mavlink.MAV_DATA_STREAM_EXTENDED_STATUS,
                 self.rate_ext, 1
             )
-            # 原始感測器資料與 EKF 狀態 (RAW_SENSORS / EXTRA3)
+            # 原始感測器資料與 IMU (RAW_SENSORS / EXTRA3)
             self.mav_conn.mav.request_data_stream_send(
                 target_sys, target_comp,
                 mavutil.mavlink.MAV_DATA_STREAM_RAW_SENSORS,
-                self.rate_ext, 1
+                self.rate_raw, 1
             )
             self.mav_conn.mav.request_data_stream_send(
                 target_sys, target_comp,
                 mavutil.mavlink.MAV_DATA_STREAM_EXTRA3,
                 self.rate_ext, 1
             )
+            # RC 與馬達輸出通道 (SERVO_OUTPUT_RAW)
+            self.mav_conn.mav.request_data_stream_send(
+                target_sys, target_comp,
+                mavutil.mavlink.MAV_DATA_STREAM_RC_CHANNELS,
+                self.rate_rc, 1
+            )
+            # 同步發送 MAVLink 2 標準 SET_MESSAGE_INTERVAL 指令以確保現代 ArduPilot 4.4+ 韌體正常回傳
+            # interval 單位為微秒 (µs)：50Hz -> 20000µs, 20Hz -> 50000µs
+            stream_intervals = [
+                (getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_RAW_IMU', 28), int(1e6 / max(1, self.rate_raw))),
+                (getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_ATTITUDE', 30), int(1e6 / max(1, self.rate_att))),
+                (getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_SERVO_OUTPUT_RAW', 36), int(1e6 / max(1, self.rate_rc))),
+                (getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_LOCAL_POSITION_NED', 32), int(1e6 / max(1, self.rate_pos))),
+            ]
+            for msg_id, interval_us in stream_intervals:
+                try:
+                    self.mav_conn.mav.command_long_send(
+                        target_sys, target_comp,
+                        mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL,
+                        0, msg_id, interval_us, 0, 0, 0, 0, 0
+                    )
+                except Exception:
+                    pass
             self.get_logger().info(
-                f"📡 已發送資料串流請求: 姿態={self.rate_att}Hz, 位置={self.rate_pos}Hz, 電量/EKF={self.rate_ext}Hz"
+                f"📡 已發送資料串流請求: 姿態={self.rate_att}Hz, IMU={self.rate_raw}Hz, 馬達={self.rate_rc}Hz, 位置={self.rate_pos}Hz, 電量/EKF={self.rate_ext}Hz"
             )
         except Exception as e:
             self.get_logger().warn(f"⚠️ 請求 MAVLink 資料串流時發生異常: {e}")
+
+    def _handle_disconnect(self, reason: str, reset_serial_conn: bool = False):
+        """統一處理飛控斷線、重置 EKF3 健康度旗標並支援實體 USB 串口重連"""
+        if self.connected:
+            self.get_logger().warn(f"⚠️ {reason}")
+        self.connected = False
+        self.ekf_healthy = False
+        self.ekf_nav_ready = False
+
+        ekf_msg = Bool()
+        ekf_msg.data = False
+        self.ekf_pub.publish(ekf_msg)
+
+        status_msg = String()
+        status_msg.data = "DISCONNECTED"
+        self.status_pub.publish(status_msg)
+
+        if reset_serial_conn and self.mav_conn is not None:
+            try:
+                self.mav_conn.close()
+            except Exception:
+                pass
+            self.mav_conn = None
 
     def connection_watchdog(self):
         """監控心跳逾時、連線健康度與實體串口熱插拔自動重連"""
@@ -322,18 +561,22 @@ class ArduPilotMavlinkBridge(Node):
             self.connect_mavlink()
             return
 
+        if self.is_serial and not os.path.exists(self.device_or_url):
+            self._handle_disconnect(
+                f"實體串口 {self.device_or_url} 已拔除或飛控板重啟中，切換回熱插拔待命模式...",
+                reset_serial_conn=True,
+            )
+            return
+
         if not self.connected:
             return
 
         time_since_heartbeat = time.time() - self.last_heartbeat_time
         if time_since_heartbeat > 3.0:
-            self.get_logger().warn(
-                f"⚠️ 與飛控板失去心跳連線 (逾時 {time_since_heartbeat:.1f} 秒)！"
+            self._handle_disconnect(
+                f"與飛控板失去心跳連線 (逾時 {time_since_heartbeat:.1f} 秒)！",
+                reset_serial_conn=self.is_serial,
             )
-            self.connected = False
-            status_msg = String()
-            status_msg.data = "DISCONNECTED"
-            self.status_pub.publish(status_msg)
 
     def set_arducopter_mode(self, mode_name: str):
         """切換 ArduCopter 飛行模式 (如 GUIDED, RTL, LAND, LOITER, STABILIZE)"""
@@ -415,18 +658,57 @@ class ArduPilotMavlinkBridge(Node):
         else:
             u_norm = u_hover + (1.0 - u_hover) * ((f_des - f_hover) / (f_max - f_hover))
 
-        # 電池壓降補償 (Battery Voltage Droop Compensation)
-        if self.battery_comp_enabled and 9.0 <= self.battery_voltage <= 26.0 and self.nominal_voltage > 9.0:
+        # 電池壓降補償 (Battery Voltage Droop Compensation: 支援 2S ~ 8S LiPo, 6.0V ~ 35.0V)
+        if self.battery_comp_enabled and 6.0 <= self.battery_voltage <= 35.0 and self.nominal_voltage > 6.0:
             v_comp = max(0.85, min(1.25, self.nominal_voltage / self.battery_voltage))
             u_norm *= v_comp
 
         return max(0.0, min(1.0, u_norm))
 
+    def vision_odom_callback(self, msg: Odometry):
+        """
+        接收室內無 GPS 外部定位 (`/vision_odom`: VIO / Visual SLAM / Motion Capture / 2D-3D LiDAR SLAM)，
+        將 ROS 2 ENU 位姿與速度無縫轉換為 ArduPilot NED 座標系，並透過 MAVLink
+        `VISION_POSITION_ESTIMATE` 與 `VISION_SPEED_ESTIMATE` 注入翔大 H7V1 內部 EKF3 (`EK3_SRC1_POSXY=6`)。
+        """
+        if not self.enable_vision_odom or not self.connected or self.mav_conn is None:
+            return
+
+        pos = msg.pose.pose.position
+        q = msg.pose.pose.orientation
+        roll_enu, pitch_enu, yaw_enu = quaternion_to_euler(q.w, q.x, q.y, q.z)
+        x_north, y_east, z_down, roll_ned, pitch_ned, yaw_ned = self.enu_pose_to_ned(
+            pos.x, pos.y, pos.z, roll_enu, pitch_enu, yaw_enu
+        )
+
+        usec = int(time.time() * 1e6)
+        self.mav_conn.mav.vision_position_estimate_send(
+            usec, x_north, y_east, z_down, roll_ned, pitch_ned, yaw_ned
+        )
+
+        # 若包含有效線速度則同步發送 VISION_SPEED_ESTIMATE
+        vx_in = float(msg.twist.twist.linear.x)
+        vy_in = float(msg.twist.twist.linear.y)
+        vz_in = float(msg.twist.twist.linear.z)
+        child_frame = str(msg.child_frame_id).strip().strip('/')
+        if child_frame.endswith(('base_link', 'base_footprint')):
+            cos_y = math.cos(yaw_enu)
+            sin_y = math.sin(yaw_enu)
+            vx_enu = vx_in * cos_y - vy_in * sin_y
+            vy_enu = vx_in * sin_y + vy_in * cos_y
+        else:
+            vx_enu = vx_in
+            vy_enu = vy_in
+        vn_ned = float(vy_enu)
+        ve_ned = float(vx_enu)
+        vd_ned = float(-vz_in)
+        self.mav_conn.mav.vision_speed_estimate_send(usec, vn_ned, ve_ned, vd_ned)
+
     def cmd_vel_callback(self, msg: Twist):
         """
         將上層發布之世界座標系速度 `/cmd_vel` (World ENU: vx=East, vy=North, vz=Up)
         轉為 MAVLink `SET_POSITION_TARGET_LOCAL_NED` (Local NED: vn=North, ve=East, vd=Down)
-        供 ArkLab HJ743 內部 400Hz EKF3 與高度/速度控制器直接閉環追蹤。
+        供翔大 H7V1 / ArduPilot 內部 400Hz EKF3 與高度/速度控制器直接閉環追蹤。
         """
         self.last_cmd_vel_time = time.monotonic()
         if self.control_mode == 'attitude':
@@ -539,14 +821,47 @@ class ArduPilotMavlinkBridge(Node):
         )
 
     def poll_mavlink_telemetry(self):
-        """非阻塞輪詢 MAVLink 封包並轉換發布至 ROS 2 話題"""
+        """非阻塞輪詢 MAVLink 封包並轉換發布至 ROS 2 話題，並支援地面站 (GCS) UDP 雙向透傳"""
         if self.mav_conn is None:
             return
 
+        # 1. 轉發來自外部 GCS (Mission Planner / QGroundControl) 的下行指令至飛控
+        if self.enable_gcs_forward and self.gcs_sock is not None:
+            for _ in range(15):
+                try:
+                    gcs_data, addr = self.gcs_sock.recvfrom(2048)
+                    if gcs_data:
+                        self.gcs_addr = addr
+                        if hasattr(self.mav_conn, 'write'):
+                            self.mav_conn.write(gcs_data)
+                except BlockingIOError:
+                    break
+                except Exception:
+                    break
+
+        # 2. 輪詢來自飛控板的上行 MAVLink 封包
         while True:
-            msg = self.mav_conn.recv_match(blocking=False)
+            try:
+                msg = self.mav_conn.recv_match(blocking=False)
+            except Exception as e:
+                self._handle_disconnect(
+                    f"MAVLink 串口讀取異常 ({e})，等待熱插拔重連...",
+                    reset_serial_conn=self.is_serial,
+                )
+                break
             if msg is None:
                 break
+
+            # 轉發飛控原始 MAVLink 封包至地面站 GCS
+            if self.enable_gcs_forward and self.gcs_sock is not None and self.gcs_addr is not None:
+                try:
+                    raw_buf = msg.get_msgbuf()
+                    if raw_buf:
+                        self.gcs_sock.sendto(raw_buf, self.gcs_addr)
+                        if self.wsl_host_ip and self.gcs_addr[0] in ('127.0.0.1', 'localhost'):
+                            self.gcs_sock.sendto(raw_buf, (self.wsl_host_ip, self.gcs_addr[1]))
+                except Exception:
+                    pass
 
             mtype = msg.get_type()
             now_sec = time.time()
@@ -570,6 +885,11 @@ class ArduPilotMavlinkBridge(Node):
                 if new_mode != self.current_mode:
                     self.current_mode = new_mode
                     self.get_logger().info(f"✈️ 飛控模式變更為: {self.current_mode}")
+                    if self.ekf_flags != 0:
+                        need_horiz = self.ekf_require_horiz or (
+                            self.current_mode in ('GUIDED', 'LOITER', 'RTL', 'POSHOLD', 'AUTO')
+                        )
+                        self.ekf_healthy = self.evaluate_ekf_health(self.ekf_flags, require_horiz=need_horiz)
 
                 # 發布模式、解鎖、Spool 狀態與綜合健康度話題
                 mode_msg = String()
@@ -596,15 +916,15 @@ class ArduPilotMavlinkBridge(Node):
                 status_msg = String()
                 status_msg.data = (
                     f"CONNECTED|MODE:{self.current_mode}|ARMED:{self.is_armed}"
-                    f"|EKF_OK:{self.ekf_healthy}|GPS_FIX:{self.gps_fix_type}"
-                    f"|SATS:{self.gps_satellites}|BAT:{self.battery_alert_state}"
+                    f"|EKF_OK:{self.ekf_healthy}|NAV_OK:{self.ekf_nav_ready}"
+                    f"|GPS_FIX:{self.gps_fix_type}|SATS:{self.gps_satellites}|BAT:{self.battery_alert_state}"
                 )
                 self.status_pub.publish(status_msg)
 
                 # 首次連線成功時觸發設定
                 if not was_connected:
                     self.get_logger().info(
-                        f"✅ 已成功連線至 ArkLab HJ743 / ArduPilot！(System ID: {self.mav_conn.target_system})"
+                        f"✅ 已成功連線至 {self.board_name} / ArduPilot！(System ID: {self.mav_conn.target_system})"
                     )
                     self.request_message_streams()
                     if self.auto_arm:
@@ -619,18 +939,63 @@ class ArduPilotMavlinkBridge(Node):
                 self.enu_vy = float(msg.vx)
                 self.enu_vz = float(-msg.vz)
 
+            elif mtype in ('HIGHRES_IMU', 'RAW_IMU', 'SCALED_IMU', 'SCALED_IMU2'):
+                # 解析加速度 (m/s^2) 與角速度 (rad/s) 並轉為 ROS 2 FLU (前-左-上) 機體坐標系
+                if mtype == 'HIGHRES_IMU':
+                    self.imu_ax = float(msg.xacc)
+                    self.imu_ay = float(-msg.yacc)
+                    self.imu_az = float(-msg.zacc)
+                    self.imu_gx = float(msg.xgyro)
+                    self.imu_gy = float(-msg.ygyro)
+                    self.imu_gz = float(-msg.zgyro)
+                else:
+                    scale_acc = 9.80665 * 0.001
+                    self.imu_ax = float(msg.xacc) * scale_acc
+                    self.imu_ay = -float(msg.yacc) * scale_acc
+                    self.imu_az = -float(msg.zacc) * scale_acc
+                    self.imu_gx = float(msg.xgyro) * 0.001
+                    self.imu_gy = -float(msg.ygyro) * 0.001
+                    self.imu_gz = -float(msg.zgyro) * 0.001
+                self.publish_imu_raw()
+
             elif mtype == 'ATTITUDE':
                 self.roll = float(msg.roll)
                 self.pitch = float(-msg.pitch)
-                self.yaw = float(-msg.yaw + math.pi * 0.5)
+                raw_yaw_enu = -float(msg.yaw) + math.pi * 0.5
+                self.yaw = math.atan2(math.sin(raw_yaw_enu), math.cos(raw_yaw_enu))
                 self.roll_rate = float(msg.rollspeed)
                 self.pitch_rate = float(-msg.pitchspeed)
                 self.yaw_rate = float(-msg.yawspeed)
                 self.publish_odom()
+                self.publish_imu()
+                self.publish_attitude()
+
+            elif mtype == 'SERVO_OUTPUT_RAW':
+                # 翔大 H7V1 實機 M1~M4 馬達 PWM 輸出微秒值 (1000~2000 µs)
+                m1 = float(getattr(msg, 'servo1_raw', 1000))
+                m2 = float(getattr(msg, 'servo2_raw', 1000))
+                m3 = float(getattr(msg, 'servo3_raw', 1000))
+                m4 = float(getattr(msg, 'servo4_raw', 1000))
+                self.motor_pwms = [m1, m2, m3, m4]
+                motor_msg = Float64MultiArray()
+                motor_msg.data = [m1, m2, m3, m4]
+                self.motor_pub.publish(motor_msg)
+
+            elif mtype in ('ESC_STATUS', 'ESC_TELEMETRY'):
+                rpms = list(getattr(msg, 'rpm', []))
+                if rpms:
+                    self.esc_rpms = [float(r) for r in rpms[:4]]
+                    esc_msg = Float64MultiArray()
+                    esc_msg.data = self.esc_rpms
+                    self.esc_pub.publish(esc_msg)
 
             elif mtype == 'EKF_STATUS_REPORT':
                 self.ekf_flags = int(msg.flags)
-                self.ekf_healthy = self.evaluate_ekf_health(self.ekf_flags)
+                need_horiz = self.ekf_require_horiz or (
+                    self.current_mode in ('GUIDED', 'LOITER', 'RTL', 'POSHOLD', 'AUTO')
+                )
+                self.ekf_healthy = self.evaluate_ekf_health(self.ekf_flags, require_horiz=need_horiz)
+                self.ekf_nav_ready = self.evaluate_ekf_health(self.ekf_flags, require_horiz=True)
                 ekf_msg = Bool()
                 ekf_msg.data = self.ekf_healthy
                 self.ekf_pub.publish(ekf_msg)
@@ -639,14 +1004,29 @@ class ArduPilotMavlinkBridge(Node):
                 self.gps_fix_type = int(msg.fix_type)
                 self.gps_satellites = int(msg.satellites_visible)
 
+            elif mtype == 'DISTANCE_SENSOR':
+                # 下視雷射/超音波測距儀高度 (cm -> m)
+                self.rangefinder_dist_m = float(msg.current_distance) / 100.0
+                rf_msg = Float64()
+                rf_msg.data = self.rangefinder_dist_m
+                self.rangefinder_pub.publish(rf_msg)
+
+            elif mtype == 'OPTICAL_FLOW':
+                # 光流感測器速度與品質 (供室內無 GPS 定點懸停診斷)
+                flow_msg = Twist()
+                flow_msg.linear.x = float(getattr(msg, 'flow_comp_m_x', 0.0))
+                flow_msg.linear.y = float(-getattr(msg, 'flow_comp_m_y', 0.0))
+                flow_msg.linear.z = float(getattr(msg, 'ground_distance', 0.0))
+                flow_msg.angular.z = float(getattr(msg, 'quality', 0))
+                self.optflow_pub.publish(flow_msg)
+
             elif mtype == 'SYS_STATUS':
-                # 電壓 (mV -> V), 電流 (cA -> A), 剩餘百分比
+                # 電壓 (mV -> V), 電流 (cA -> A), 剩餘百分比 (過濾 UINT16_MAX = 65535 無效值)
                 bat = BatteryState()
                 bat.header.stamp = self.get_clock().now().to_msg()
-                bat.voltage = float(msg.voltage_battery) / 1000.0 if msg.voltage_battery != -1 else 0.0
-                bat.current = float(msg.current_battery) / 100.0 if msg.current_battery != -1 else 0.0
-                bat.percentage = float(msg.battery_remaining) / 100.0 if msg.battery_remaining != -1 else 1.0
-                bat.present = True
+                bat.voltage, bat.current, bat.percentage, bat.present = self.parse_sys_status_battery(
+                    msg.voltage_battery, msg.current_battery, msg.battery_remaining
+                )
                 self.battery_voltage = bat.voltage
                 prev_alert = self.battery_alert_state
                 self.battery_alert_state = self.evaluate_battery_alert(self.battery_voltage)
@@ -664,7 +1044,12 @@ class ArduPilotMavlinkBridge(Node):
                 self.battery_pub.publish(bat)
 
     def publish_odom(self):
-        """將融合後的狀態以 ROS 2 ENU 格式發布"""
+        """
+        將融合後的狀態以 ROS 2 REP 103 標準格式發布：
+        - pose 位於 header.frame_id = 'odom' (World ENU)
+        - twist 位於 child_frame_id = 'base_link' (Body FLU)，透過 R_z(-ψ) 將世界系速度轉回機體系，
+          消除上層 mission_planner.py 二次旋轉造成的 90°/180° 航向耦合失穩。
+        """
         odom = Odometry()
         now = self.get_clock().now().to_msg()
         odom.header.stamp = now
@@ -681,15 +1066,77 @@ class ArduPilotMavlinkBridge(Node):
         odom.pose.pose.orientation.y = y
         odom.pose.pose.orientation.z = z
 
-        odom.twist.twist.linear.x = self.enu_vx
-        odom.twist.twist.linear.y = self.enu_vy
-        odom.twist.twist.linear.z = self.enu_vz
+        vx_body, vy_body, vz_body = self.enu_velocity_to_body_flu(
+            self.enu_vx, self.enu_vy, self.enu_vz, self.yaw
+        )
+        odom.twist.twist.linear.x = vx_body
+        odom.twist.twist.linear.y = vy_body
+        odom.twist.twist.linear.z = vz_body
         odom.twist.twist.angular.x = self.roll_rate
         odom.twist.twist.angular.y = self.pitch_rate
         odom.twist.twist.angular.z = self.yaw_rate
 
         self.odom_pub.publish(odom)
         self.sitl_odom_pub.publish(odom)
+
+    def publish_imu_raw(self):
+        """發布翔大 H7V1 未融合之原始加速度與角速度話題 /imu/data_raw (50Hz)"""
+        imu_msg = Imu()
+        now = self.get_clock().now().to_msg()
+        imu_msg.header.stamp = now
+        imu_msg.header.frame_id = 'base_link'
+        imu_msg.linear_acceleration.x = self.imu_ax
+        imu_msg.linear_acceleration.y = self.imu_ay
+        imu_msg.linear_acceleration.z = self.imu_az
+        imu_msg.angular_velocity.x = self.imu_gx
+        imu_msg.angular_velocity.y = self.imu_gy
+        imu_msg.angular_velocity.z = self.imu_gz
+        # 原始 IMU 尚未融合姿態，依據 ROS REP 145 設定 orientation_covariance[0] = -1.0
+        imu_msg.orientation_covariance[0] = -1.0
+        self.imu_raw_pub.publish(imu_msg)
+
+    def publish_imu(self):
+        """發布結合 BMI270 加速度計與 EKF3/ATTITUDE 姿態之標準 IMU 話題 /imu/data (50Hz)"""
+        imu_msg = Imu()
+        now = self.get_clock().now().to_msg()
+        imu_msg.header.stamp = now
+        imu_msg.header.frame_id = 'base_link'
+        w, x, y, z = euler_to_quaternion(self.roll, self.pitch, self.yaw)
+        imu_msg.orientation.w = w
+        imu_msg.orientation.x = x
+        imu_msg.orientation.y = y
+        imu_msg.orientation.z = z
+        imu_msg.angular_velocity.x = self.roll_rate
+        imu_msg.angular_velocity.y = self.pitch_rate
+        imu_msg.angular_velocity.z = self.yaw_rate
+        imu_msg.linear_acceleration.x = self.imu_ax
+        imu_msg.linear_acceleration.y = self.imu_ay
+        imu_msg.linear_acceleration.z = self.imu_az
+        self.imu_pub.publish(imu_msg)
+
+    def publish_attitude(self):
+        """發布姿態角度 /ardupilot/attitude (度) 與位姿 /ardupilot/pose"""
+        now = self.get_clock().now().to_msg()
+        att_msg = Vector3Stamped()
+        att_msg.header.stamp = now
+        att_msg.header.frame_id = 'base_link'
+        att_msg.vector.x = math.degrees(self.roll)
+        att_msg.vector.y = math.degrees(self.pitch)
+        att_msg.vector.z = math.degrees(self.yaw)
+        self.attitude_pub.publish(att_msg)
+
+        pose_msg = PoseStamped()
+        pose_msg.header.stamp = now
+        pose_msg.header.frame_id = 'odom'
+        pose_msg.pose.position.x = self.enu_x
+        pose_msg.pose.position.y = self.enu_y
+        pose_msg.pose.position.z = self.enu_z
+        w, x, y, z = euler_to_quaternion(self.roll, self.pitch, self.yaw)
+        pose_msg.pose.orientation.w = w
+        pose_msg.pose.orientation.x = x
+        pose_msg.pose.orientation.y = y
+        pose_msg.pose.orientation.z = z
+        self.pose_pub.publish(pose_msg)
 
 
 def main(args=None):

@@ -2,7 +2,7 @@
 import rclpy
 from rclpy.node import Node
 from nav_msgs.msg import Odometry
-from std_msgs.msg import Float64MultiArray, String, Bool
+from std_msgs.msg import Float64, Float64MultiArray, String, Bool
 from geometry_msgs.msg import Twist
 import math
 import sys
@@ -16,6 +16,11 @@ class DroneTeleopHUD(Node):
     def __init__(self):
         super().__init__('teleop_keyboard')
 
+        self.declare_parameter('board_name', '翔大 H7V1 (SDMODELH7V1)')
+        self.declare_parameter('nominal_hover_thrust', 2.16)
+        self.board_name = str(self.get_parameter('board_name').value).strip()
+        self.learned_hover_thrust = float(self.get_parameter('nominal_hover_thrust').value)
+
         # 1. 發布鍵盤遙控指令給導航規劃大腦與緊急斷電/解鎖通道
         self.cmd_pub = self.create_publisher(Twist, '/teleop_cmd', 10)
         self.arm_pub = self.create_publisher(Bool, '/ardupilot/cmd_arm', 10)
@@ -28,21 +33,27 @@ class DroneTeleopHUD(Node):
         self.motor_sub = self.create_subscription(
             Float64MultiArray, '/velocity_controller/commands', self.motor_callback, 10)
 
-        # 4. 訂閱底層接收到的姿態指令
+        # 4. 訂閱底層接收到的姿態指令與世界速度指令
         self.att_sub = self.create_subscription(
             Twist, '/cmd_attitude', self.att_callback, 10)
+        self.vel_sub = self.create_subscription(
+            Twist, '/cmd_vel', self.vel_callback, 10)
 
         # 5. 訂閱空間感測器發布的 6 方位障礙/邊界距離
         self.sensor_sub = self.create_subscription(
             Float64MultiArray, '/drone/spatial_sensors', self.sensor_callback, 10)
 
-        # 6. 訂閱上層 8-態 FSM 狀態、馬達解鎖/Spool狀態與 L1 導航誤差指標
+        # 6. 訂閱上層 8-態 FSM 狀態、馬達解鎖/Spool狀態、EKF3 健康度與 L1 導航誤差指標
         self.fsm_sub = self.create_subscription(
             String, '/drone/flight_state', self.fsm_callback, 10)
         self.armed_sub = self.create_subscription(
             Bool, '/ardupilot/armed_state', self.armed_callback, 10)
         self.spool_sub = self.create_subscription(
             String, '/ardupilot/spool_state', self.spool_callback, 10)
+        self.ekf_sub = self.create_subscription(
+            Bool, '/ardupilot/ekf_healthy', self.ekf_callback, 10)
+        self.hover_sub = self.create_subscription(
+            Float64, '/ardupilot/learned_hover_thrust', self.hover_learn_callback, 10)
         self.nav_sub = self.create_subscription(
             Float64MultiArray, '/drone/nav_metrics', self.nav_callback, 10)
 
@@ -70,6 +81,7 @@ class DroneTeleopHUD(Node):
         self.landing_mode = False      # 平滑垂直降落模式旗標
         self.fsm_state = "STANDBY"     # 上層 8-態 FSM 狀態
         self.is_armed = True           # 馬達安全解鎖狀態
+        self.ekf_healthy = True        # EKF3 健康度狀態
         self.spool_state = "THROTTLE_UNLIMITED"
         self.wp_idx = 0
         self.dist_to_target = 0.0
@@ -84,7 +96,10 @@ class DroneTeleopHUD(Node):
 
         # 底層反饋與馬達
         self.motor_thrusts = [0.0, 0.0, 0.0, 0.0]
+        self.has_motors = False
         self.cmd_thrust = 0.0
+        self.cmd_vz = 0.0
+        self.has_cmd_vel = False
         self.odom_count = 0
         self.odom_freq = 0.0
         self.has_odom = False
@@ -107,6 +122,14 @@ class DroneTeleopHUD(Node):
 
     def spool_callback(self, msg: String):
         self.spool_state = msg.data
+
+    def ekf_callback(self, msg: Bool):
+        self.ekf_healthy = bool(msg.data)
+
+    def hover_learn_callback(self, msg: Float64):
+        val = float(msg.data)
+        if math.isfinite(val) and val > 1.0:
+            self.learned_hover_thrust = val
 
     def nav_callback(self, msg: Float64MultiArray):
         if len(msg.data) >= 3:
@@ -150,10 +173,15 @@ class DroneTeleopHUD(Node):
 
     def motor_callback(self, msg: Float64MultiArray):
         if len(msg.data) >= 4:
+            self.has_motors = True
             self.motor_thrusts = list(msg.data[:4])
 
     def att_callback(self, msg: Twist):
         self.cmd_thrust = msg.linear.z
+
+    def vel_callback(self, msg: Twist):
+        self.has_cmd_vel = True
+        self.cmd_vz = float(msg.linear.z)
 
     def sensor_callback(self, msg: Float64MultiArray):
         if len(msg.data) >= 6:
@@ -163,6 +191,23 @@ class DroneTeleopHUD(Node):
     def update_freq(self):
         self.odom_freq = self.odom_count
         self.odom_count = 0
+
+    def get_effective_motor_thrusts(self):
+        if self.has_motors:
+            return list(self.motor_thrusts), sum(self.motor_thrusts)
+        if not self.is_armed:
+            return [0.0, 0.0, 0.0, 0.0], 0.0
+        if self.cmd_thrust > 0.01:
+            per_m = self.cmd_thrust * 0.25
+            return [per_m, per_m, per_m, per_m], self.cmd_thrust
+        if self.has_cmd_vel and (abs(self.cmd_vz) > 0.01 or (self.has_odom and self.z > 0.15)):
+            est_total = max(0.20, self.learned_hover_thrust + 2.5 * self.cmd_vz)
+            per_m = est_total * 0.25
+            return [per_m, per_m, per_m, per_m], est_total
+        if self.has_odom and self.z > 0.15:
+            per_m = self.learned_hover_thrust * 0.25
+            return [per_m, per_m, per_m, per_m], self.learned_hover_thrust
+        return [0.0, 0.0, 0.0, 0.0], 0.0
 
     def calc_rpm(self, thrust_n):
         """空氣動力學估算轉速: T = kt * (RPM)^2, kt ≈ 1.2e-7 N/(RPM)^2"""
@@ -435,22 +480,22 @@ class DroneTeleopHUD(Node):
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
 
         # 4. 馬達推力、轉速與動力遙測 (Motor Dynamics)
+        eff_motors, total_thrust = self.get_effective_motor_thrusts()
         output.append("\033[1;33m[4. 各軸馬達輸出與動力遙測 (Motor Dynamics - Smooth Output)]\033[0m")
         motor_names = [
-            ("M0 [前左 FL]", self.motor_thrusts[0]),
-            ("M1 [後左 RL]", self.motor_thrusts[1]),
-            ("M2 [後右 RR]", self.motor_thrusts[2]),
-            ("M3 [前右 FR]", self.motor_thrusts[3]),
+            ("M0 [前左 FL]", eff_motors[0]),
+            ("M1 [後左 RL]", eff_motors[1]),
+            ("M2 [後右 RR]", eff_motors[2]),
+            ("M3 [前右 FR]", eff_motors[3]),
         ]
 
-        total_thrust = sum(self.motor_thrusts)
         for name, t in motor_names:
             rpm = self.calc_rpm(t)
-            bar = self.progress_bar(t, max_val=3.5, length=16)
+            bar = self.progress_bar(t, max_val=max(3.5, self.learned_hover_thrust * 0.5), length=16)
             output.append(f"  {name} : \033[1;32m{t:5.2f} N\033[0m | \033[1;37m{rpm:5d} RPM\033[0m {bar}")
 
-        twr = total_thrust / 6.86 if self.has_odom else 0.0
-        output.append(f"  總推力合計 : \033[1;32m{total_thrust:6.2f} N\033[0m (推重比 TWR: \033[1;33m{twr:4.2f}\033[0m / 懸停需 6.86 N)")
+        twr = total_thrust / max(1.0, self.learned_hover_thrust) if self.has_odom else 0.0
+        output.append(f"  總推力合計 : \033[1;32m{total_thrust:6.2f} N\033[0m (推重比 TWR: \033[1;33m{twr:4.2f}\033[0m / 懸停需 {self.learned_hover_thrust:.2f} N)")
         output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
 
         # 5. 速度指令與操控指南

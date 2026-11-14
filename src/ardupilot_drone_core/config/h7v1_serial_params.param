@@ -1,41 +1,70 @@
 # ==============================================================================
-# 翔大 H7V1 飛控板 (ArduCopter 4.4+) MAVLink 與機載電腦 (ROS 2) 參數配置檔
+# 台灣翔大模型 SDMODEL H7V1 飛控板 (ArduPilot Target: SDMODELH7V1, ArduCopter 4.4+)
+# 機載電腦 (ROS 2) MAVLink 2、感測器、電池監控與串口映射標準參數檔
 # 專案：UAV_ROS_NCU (國立中央大學無人機專題)
 # 使用方式：在 Mission Planner 或 QGroundControl 的「全部參數清單」中點擊 [載入/Load] 寫入飛控
 # ==============================================================================
 
-# 1. 串口協定與鮑率配置 (Serial Ports Configuration)
-# TELEM1 (SERIAL1): 主要機載電腦 (Companion Computer) 串口，使用 MAVLink 2 高速傳輸
-SERIAL1_PROTOCOL,2
-SERIAL1_BAUD,921
-
-# USB 埠 (SERIAL0): Type-C 直連虛擬串口，使用 MAVLink 2
+# 1. 官方硬體串口映射與鮑率配置 (SDMODELH7V1 Official UART Mapping)
+# - SERIAL0 (USB OTG1): Type-C 直連虛擬串口 (桌面無槳測試或機載電腦 USB 直連)
 SERIAL0_PROTOCOL,2
 SERIAL0_BAUD,115
 
-# TELEM2 (SERIAL2): 備用數傳電台或備用串口
-SERIAL2_PROTOCOL,2
-SERIAL2_BAUD,921
+# - SERIAL1 (USART1 TX1/RX1): 主要機載電腦 (Companion Computer) 高速 MAVLink 2 通道 (921,600 bps)
+#   (註：SDMODELH7V1 出廠預設為 33 DJI FPV OSD，此處改為 2 MAVLink2 供樹莓派/Jetson 連線)
+SERIAL1_PROTOCOL,2
+SERIAL1_BAUD,921
 
-# 2. 資料串流頻率配置 (Stream Rates in Hz)
-# SR1 對應 SERIAL1 (TELEM1) 廣播頻率
+# - SERIAL2 (USART2): 內部連接板載 BT-LE 藍牙模組 (ArduPilot 官方標註外部不可用，切勿覆寫為外接數傳！)
+
+# - SERIAL3 (USART3 TX3/RX3): 備用高速數傳電台 (Telemetry Radio) 或第二 MAVLink2 通道 (921,600 bps)
+SERIAL3_PROTOCOL,2
+SERIAL3_BAUD,921
+
+# - SERIAL4 (UART4 TX4/RX4): 外接 GPS 模組介面 (預設 GPS 協定)
+SERIAL4_PROTOCOL,5
+SERIAL4_BAUD,115
+
+# - SERIAL6 (USART6 RX6/TX6): 接收機 RC 輸入 (CRSF / ELRS / SBUS)
+SERIAL6_PROTOCOL,23
+
+# - SERIAL7 (UART7 RX7): 四合一電調 ESC Telemetry 回傳
+SERIAL7_PROTOCOL,16
+
+# 2. 翔大 H7V1 板載電池電壓與外接電流監控 (Official SDMODELH7V1 Battery Monitor)
+# 板載內建 B+ 分壓偵測 (Pin 10, 分壓比 10.1)，CUR 引腳 (Pin 11) 支援外接電流計 (2S~8S LiPo)
+BATT_MONITOR,4
+BATT_VOLT_PIN,10
+BATT_CURR_PIN,11
+BATT_VOLT_MULT,10.1
+
+# 3. 板載 128MB Flash 黑盒子日誌與機架設定 (W25Nxx LittleFS DataFlash & Frame)
+LOG_BACKEND_TYPE,1
+FRAME_CLASS,1
+# 註：SDMODELH7V1 預設 FRAME_TYPE 為 12 (BetaFlight X)；若按標準 ArduPilot Quad-X 接線請設為 1
+FRAME_TYPE,12
+
+# 4. 高頻資料串流頻率配置 (Stream Rates in Hz - 涵蓋 EXTRA3 = EKF_STATUS_REPORT)
+# SR1 對應 SERIAL1 (USART1 機載電腦串口) 廣播頻率
 SR1_EXTRA1,50
 SR1_EXTRA2,20
+SR1_EXTRA3,10
 SR1_POSITION,50
 SR1_RAW_SENS,20
 SR1_EXT_STAT,10
 SR1_RC_CHAN,20
 
-# SR0 對應 SERIAL0 (USB 埠) 廣播頻率
+# SR0 對應 SERIAL0 (Type-C USB 埠) 廣播頻率
 SR0_EXTRA1,50
 SR0_EXTRA2,20
+SR0_EXTRA3,10
 SR0_POSITION,50
 SR0_RAW_SENS,20
 SR0_EXT_STAT,10
 SR0_RC_CHAN,20
 
-# 3. 安全與導航基本參數 (Safety & Guided Navigation)
-# 啟用 GUIDED 模式下的機體座標系 (Body Frame) 控制支援
+# 5. 安全保護與導航基本參數 (Safety & Guided Navigation)
 FS_THR_ENABLE,1
 FS_GCS_ENABLE,1
 DISARM_DELAY,5
+

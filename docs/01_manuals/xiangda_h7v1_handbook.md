@@ -14,6 +14,7 @@
 4. [階段一 SOP：目前手邊僅有「H7V1 裸板本體」之桌面 Type-C 單板驗證](#4-階段一-sop目前手邊僅有h7v1-裸板本體之桌面-type-c-單板驗證)
 5. [階段二 SOP：外接周邊（接收機、四合一電調、GPS/光流、機載電腦）擴充指南](#5-階段二-sop外接周邊接收機四合一電調gps光流機載電腦擴充指南)
 6. [本次 `/boost` 針對 H7V1 裝備之軟體全棧修正與升級摘要](#6-本次-boost-針對-h7v1-裝備之軟體全棧修正與升級摘要)
+7. [180mm 試驗微型無人機實機參數規格與模擬對接](#7-180mm-試驗微型無人機實機參數規格與模擬對接)
 
 ---
 
@@ -153,3 +154,42 @@ ros2 launch drone_description hardware_h7v1.launch.py port:=/dev/ttyACM0 baud:=9
 5. **解除 `0.70 kg` / `11.0 N` 模擬器硬編碼限制**：`MissionPlanner` 與 `hardware_h7v1.launch.py` 全面參數化 `mass`、`min_thrust`、`max_thrust`、`hover_thrust_n`、`max_total_thrust_n`，完整支援 1.1~1.5kg 級別 H7V1 實機四軸。
 6. **新增室內無 GPS 導航 (`VISION_POSITION_ESTIMATE`) 與光流/測距儀介面**：支援訂閱 `/vision_odom` 自動轉發 MAVLink 視覺位姿與速度，並發布 `/ardupilot/rangefinder` 與 `/ardupilot/optical_flow`。
 7. **修復實機模式 HUD 推力與推重比顯示斷鏈**：`telemetry_dashboard.py` 在無 Gazebo `/velocity_controller/commands` 時自動根據 `/cmd_attitude` 與 `/ardupilot/learned_hover_thrust` 合成有效推力與 TWR，並動態顯示 `翔大 H7V1 (SDMODELH7V1)` 板卡名稱。
+
+---
+
+## 7. 180mm 試驗微型無人機實機參數規格與模擬對接
+
+本專案實機試驗機體採微型 180mm Quad-X 構型，實體幾何尺寸與質量數據測量如下：
+
+### 7.1 實機物理量測數據對照表
+| 項目 | 實測數值 | SI 單位 (m / kg) | URDF / 程式碼對應變數 | 說明 |
+| :--- | :--- | :--- | :--- | :--- |
+| **空機重量 (不含電池)** | **132 克** | `0.132 kg` | `dry_mass` | 碳纖機架、4 顆無刷馬達、4-in-1 ESC、H7V1 飛控與 FPV 鏡頭總重 |
+| **起飛全重 (AUW)** | **約 220 克** | `0.220 kg` | `total_mass` / `mass` | 搭配 3S/4S ~650-850mAh 電池 (~88g) 之待飛總質量 |
+| **機身邊長** | **13 cm** | `0.130 m` | `frame_side` | 前後 / 左右馬達軸心間距 ($2x_m \approx 0.127 \sim 0.13\text{m}$) |
+| **對角馬達軸距** | **18 cm** | `0.180 m` | `wheelbase_diag` | 對角馬達軸心距離；中心半徑 $r = 0.09\text{m}$，馬達座標 $(\pm 0.0636, \pm 0.0636)\text{m}$ |
+| **對角含葉片外廓** | **24 cm** | `0.240 m` | `prop_diag_span` | 包含葉片旋轉外徑時之對角整體包絡跨度 |
+| **葉片半徑** | **3.8 cm** | `0.038 m` | `prop_radius` | 7.6 cm / 3.0 吋三葉槳 (如 Gemfan 3016 / EMAX 3 吋槳) |
+| **飛控板邊長** | **3 cm** | `0.030 m` | `fc_board_size` | 標準 30x30mm 堆疊 (翔大 H7V1 / Kakute H7) |
+| **中央機身寬度** | **4.5 cm** | `0.045 m` | `fuselage_width` | 中央航電與電池堆疊碰撞箱寬度 (半徑 3.18cm，距旋翼內緣 5.2cm 具 2.02cm 淨間隙) |
+| **標稱懸停推力** | **約 2.16 N** | `2.16 N` | `hover_thrust_n` | $F_{\text{hover}} = mg = 0.22\text{kg} \times 9.807\text{m/s}^2 \approx 2.16\text{N}$ |
+| **轉動慣量 $I_{xx}, I_{yy}$** | **$3.14 \times 10^{-4}$** | $\text{kg}\cdot\text{m}^2$ | `ixx`, `iyy` | 剛體矩形長寬高 $0.13 \times 0.13 \times 0.03\text{m}$ 之主軸轉動慣量 |
+| **轉動慣量 $I_{zz}$** | **$5.97 \times 10^{-4}$** | $\text{kg}\cdot\text{m}^2$ | `izz` | 偏航主軸轉動慣量，無非對角交叉耦合 ($I_{xy}=I_{xz}=I_{yz}=0$) |
+
+### 7.2 模型參數化與未來機型無縫切換機制
+模型檔案 [`src/drone_description/urdf/quadrotor.urdf.xacro`](file:///D:/uav_ros_ncu/src/drone_description/urdf/quadrotor.urdf.xacro) 全面採用 `<xacro:arg>` 動態參數化設計，並提供專用預設封裝 [`quadrotor_micro_180.urdf.xacro`](file:///D:/uav_ros_ncu/src/drone_description/urdf/quadrotor_micro_180.urdf.xacro)。未來若製作不同尺寸（如 5 吋、7 吋或重載無人機），只需於 Launch 檔案透過 `model:=<model_name>` 切換模型，或傳入幾何參數覆寫，無需重新修改 URDF 關節階層與控制器：
+```bash
+# 啟動 180mm 試驗機模擬 (預設載入 132g 空重、18cm 軸距、3 吋槳、2.16N 懸停推力)
+ros2 launch drone_description sim.launch.py
+
+# 亦可顯式指定專屬預設微型四軸模型
+ros2 launch drone_description sim.launch.py model:=quadrotor_micro_180
+
+# 若日後切換至其他自訂機型 (例如 220mm 機架、280g 空重、4.5N 懸停推力)
+ros2 launch drone_description sim.launch.py \
+  wheelbase_diag:=0.22 dry_mass:=0.28 mass:=0.45 hover_thrust:=4.41
+
+# 實機飛控啟動 (翔大 H7V1 連線)
+ros2 launch drone_description hardware_h7v1.launch.py \
+  mass:=0.22 hover_thrust_n:=2.16 min_thrust:=0.6 max_thrust:=8.0 max_total_thrust_n:=10.0
+```

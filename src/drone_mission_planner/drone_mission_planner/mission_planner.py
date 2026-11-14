@@ -37,7 +37,7 @@ class MissionPlanner(Node):
     4. 中環速度 PID 測量值微分 (D-on-M + PT1 低通濾波) 與條件抗積分飽和：
        - 對實際測量速度取負微分並經 10Hz PT1 濾波，徹底消除鍵盤打舵或航點切換時的「微分衝擊 (Derivative Kick)」。
     5. 雙軌導航指令發布 (Dual-Track Command Output)：
-       - 依據 `control_mode` ('dual' / 'attitude' / 'velocity') 發送 `/cmd_attitude` (供 C++ 200Hz 姿態內環控制器) 與 `/cmd_vel` (供 ArkLab HJ743 實體飛控 GUIDED 速度閉環)。
+       - 依據 `control_mode` ('dual' / 'auto' / 'attitude' / 'velocity') 發送 `/cmd_attitude` (供 C++ 200Hz 姿態內環控制器與 HUD 推力/目標姿態遙測) 與 `/cmd_vel` (供 翔大 H7V1 / ArkLab HJ743 實體飛控 GUIDED 速度閉環)。
     6. 空間感知系統 (Spatial Perception & Geofence) 與里程計看門狗保護 (Odom Watchdog Failsafe)。
     """
 
@@ -54,6 +54,10 @@ class MissionPlanner(Node):
         self.declare_parameter('auto_yaw_lookahead', True)
         self.declare_parameter('l1_lookahead_dist', 0.90)
         self.declare_parameter('wind_integral_retention', 0.85)
+        self.declare_parameter('mass', 0.22)
+        self.declare_parameter('min_thrust', 0.6)
+        self.declare_parameter('max_thrust', 8.0)
+        self.declare_parameter('require_ekf_healthy', False)
 
         self.default_takeoff_z = float(self.get_parameter('takeoff_altitude').value)
         self.takeoff_climb_rate = float(self.get_parameter('takeoff_climb_rate').value)
@@ -64,6 +68,10 @@ class MissionPlanner(Node):
         self.auto_yaw_lookahead = bool(self.get_parameter('auto_yaw_lookahead').value)
         self.l1_lookahead_dist = float(self.get_parameter('l1_lookahead_dist').value)
         self.wind_integral_retention = float(self.get_parameter('wind_integral_retention').value)
+        self.mass = max(0.10, float(self.get_parameter('mass').value))
+        self.min_thrust = max(0.0, float(self.get_parameter('min_thrust').value))
+        self.max_thrust = float(self.get_parameter('max_thrust').value)
+        self.require_ekf_healthy = bool(self.get_parameter('require_ekf_healthy').value)
 
         self.add_on_set_parameters_callback(self._on_parameter_change)
 
@@ -81,16 +89,19 @@ class MissionPlanner(Node):
         self.odom_sub = self.create_subscription(
             Odometry, '/odom', self.odom_callback, 10)
 
-        # 4. 訂閱鍵盤遙控指令 (/teleop_cmd) 與底層線上自適應學習懸停推力 (/ardupilot/learned_hover_thrust)
+        # 4. 訂閱鍵盤遙控指令 (/teleop_cmd)、線上自適應學習懸停推力 (/ardupilot/learned_hover_thrust) 與 EKF3 健康度 (/ardupilot/ekf_healthy)
         self.teleop_sub = self.create_subscription(
             Twist, '/teleop_cmd', self.teleop_callback, 10)
         self.hover_learn_sub = self.create_subscription(
             Float64, '/ardupilot/learned_hover_thrust', self.learned_hover_callback, 10)
+        self.ekf_sub = self.create_subscription(
+            Bool, '/ardupilot/ekf_healthy', self.ekf_health_callback, 10)
 
         # === 有限狀態機 (FSM State) ===
         self.state = FlightState.STANDBY
         self.emergency_start_time = 0.0
         self.emergency_disarmed = False
+        self.ekf_healthy = not self.require_ekf_healthy
 
         # === 當前實際狀態 (World ENU Frame) ===
         self.current_x = 0.0
@@ -151,11 +162,14 @@ class MissionPlanner(Node):
         ]
         self.current_wp_idx = 0
 
-        # === 物理參數與極限常數 ===
-        self.mass = 0.70                                      # 機身總重 0.70 kg
+        # === 物理參數與極限常數 (支援透過參數動態配置翔大 H7V1 實機質量與最大推力) ===
         self.gravity = 9.80665                                # 重力加速度 9.81 m/s^2
-        self.nominal_hover_thrust = self.mass * self.gravity  # 標稱懸停推力 ≈ 6.86 N
+        self.nominal_hover_thrust = self.mass * self.gravity  # 標稱懸停推力 (0.22kg ≈ 2.16N)
         self.hover_thrust = self.nominal_hover_thrust         # 線上自適應學習懸停推力 (N)
+        if self.mass > 0.75 and self.max_thrust <= 11.0:
+            self.max_thrust = round(1.60 * self.nominal_hover_thrust, 2)
+        if self.min_thrust >= self.nominal_hover_thrust:
+            self.min_thrust = round(0.30 * self.nominal_hover_thrust, 2)
         self.max_tilt_angle = math.radians(12.0)      # 最大傾斜角限制 12 度
         self.max_velocity = 1.2                       # 最大限制平移速度 (m/s)
 
@@ -191,7 +205,7 @@ class MissionPlanner(Node):
         self.timer = self.create_timer(self.dt, self.control_loop)
 
         self.get_logger().info(
-            f"🚀 UAV 8-態 FSM + L1 航跡導引雙軌控制器已啟動！(50Hz, 模式={self.control_mode}, 總重 {self.mass}kg, 安全空間 [±{self.bound_x[1]}m, ±{self.bound_y[1]}m, {self.bound_z[1]}m])"
+            f"🚀 UAV 8-態 FSM + L1 航跡導引雙軌控制器已啟動！(50Hz, 模式={self.control_mode}, 總重 {self.mass:.2f}kg, 推力範圍 [{self.min_thrust:.1f}, {self.max_thrust:.1f}]N, 安全空間 [±{self.bound_x[1]}m, ±{self.bound_y[1]}m, {self.bound_z[1]}m])"
         )
 
     def _on_parameter_change(self, params):
@@ -212,12 +226,28 @@ class MissionPlanner(Node):
                 self.l1_lookahead_dist = max(0.2, float(param.value))
             elif param.name == 'wind_integral_retention':
                 self.wind_integral_retention = max(0.0, min(1.0, float(param.value)))
+            elif param.name == 'mass':
+                self.mass = max(0.10, float(param.value))
+                self.nominal_hover_thrust = self.mass * self.gravity
+                self.hover_thrust = self.nominal_hover_thrust
+                if self.min_thrust >= self.nominal_hover_thrust:
+                    self.min_thrust = round(0.30 * self.nominal_hover_thrust, 2)
+                if self.max_thrust < 1.35 * self.nominal_hover_thrust:
+                    self.max_thrust = round(1.60 * self.nominal_hover_thrust, 2)
+            elif param.name == 'min_thrust':
+                self.min_thrust = max(0.0, float(param.value))
+                if self.min_thrust >= self.nominal_hover_thrust:
+                    self.min_thrust = round(0.30 * self.nominal_hover_thrust, 2)
+            elif param.name == 'max_thrust':
+                self.max_thrust = max(self.min_thrust + 1.0, float(param.value))
+            elif param.name == 'require_ekf_healthy':
+                self.require_ekf_healthy = bool(param.value)
             elif param.name == 'control_mode':
                 mode_val = str(param.value).strip().lower()
-                if mode_val not in ('dual', 'attitude', 'velocity'):
+                if mode_val not in ('dual', 'auto', 'attitude', 'velocity'):
                     return SetParametersResult(
                         successful=False,
-                        reason="control_mode must be 'dual', 'attitude', or 'velocity'"
+                        reason="control_mode must be 'dual', 'auto', 'attitude', or 'velocity'"
                     )
                 self.control_mode = mode_val
         return SetParametersResult(successful=True, reason="MissionPlanner parameters updated")
@@ -286,10 +316,14 @@ class MissionPlanner(Node):
         return vx, vy, xte, dist_to_end
 
     def publish_control_commands(self, cmd_msg: Twist, vel_msg: Twist):
-        """依據 `control_mode` 發布姿態推力指令 (`/cmd_attitude`) 與/或 世界系速度指令 (`/cmd_vel`)"""
-        if self.control_mode in ('dual', 'attitude'):
+        """
+        依據 `control_mode` 發布姿態推力指令 (`/cmd_attitude`) 與/或 世界系速度指令 (`/cmd_vel`)。
+        注意：即使在 `velocity` 模式下仍同步發布 `/cmd_attitude` 供 HUD 儀表板即時顯示目標姿態與估算推力，
+        下位機 MAVLink 通道仲裁由 `ardupilot_mavlink_bridge` 之 `control_mode` 嚴格把關。
+        """
+        if self.control_mode in ('dual', 'auto', 'attitude', 'velocity'):
             self.cmd_pub.publish(cmd_msg)
-        if self.control_mode in ('dual', 'velocity'):
+        if self.control_mode in ('dual', 'auto', 'velocity'):
             self.cmd_vel_pub.publish(vel_msg)
 
         # 發布高層導航與風場干擾估測遙測指標 (/drone/nav_metrics)
@@ -313,6 +347,25 @@ class MissionPlanner(Node):
             min_h = 0.75 * self.nominal_hover_thrust
             max_h = 1.35 * self.nominal_hover_thrust
             self.hover_thrust = max(min_h, min(max_h, val))
+
+    def ekf_health_callback(self, msg: Bool):
+        """
+        接收飛控 EKF3 健康度狀態 (`/ardupilot/ekf_healthy`)：
+        - 若在地面 STANDBY 且已收到 /odom，待 EKF3 收斂健康後自動解鎖進入 TAKEOFF；
+        - 若在空中飛行時 EKF3 失去健康度 (例如進入 ConstPosMode 或感測器發散)，立即觸發 EMERGENCY 水平緩降保護！
+        """
+        self.ekf_healthy = bool(msg.data)
+        if not self.ekf_healthy:
+            if self.state not in (FlightState.STANDBY, FlightState.LANDING, FlightState.EMERGENCY):
+                self.get_logger().error(
+                    "🚨 [EKF3 Failsafe] 飛控 EKF3 狀態不健康 (/ardupilot/ekf_healthy=False)！強制切換至 EMERGENCY 水平緩降保護！"
+                )
+                self.transition_to(FlightState.EMERGENCY)
+        else:
+            if self.state == FlightState.STANDBY and self.has_odom:
+                self.z_ref = max(self.current_z + 0.35, 0.50)
+                self.target_yaw = self.current_yaw
+                self.transition_to(FlightState.TAKEOFF)
 
     def transition_to(self, new_state: FlightState):
         """執行標準 FSM 狀態切換、L1 航段錨定與邊界感知無擾動風場積分轉移 (Bumpless Wind Integral Retention)"""
@@ -478,13 +531,18 @@ class MissionPlanner(Node):
             self.target_yaw = self.current_yaw
             self.position_locked = True
             self.has_odom = True
-            self.transition_to(FlightState.TAKEOFF)
+            if self.ekf_healthy:
+                self.transition_to(FlightState.TAKEOFF)
         else:
             self.current_vx = alpha * raw_world_vx + (1.0 - alpha) * self.current_vx
             self.current_vy = alpha * raw_world_vy + (1.0 - alpha) * self.current_vy
             self.current_vz = alpha * raw_world_vz + (1.0 - alpha) * self.current_vz
-            if self.state == FlightState.EMERGENCY:
-                # 里程計恢復連線：同步當前高度與航向，避免高度/姿態階躍跳變
+            if self.state == FlightState.STANDBY and self.ekf_healthy:
+                self.z_ref = max(self.current_z + 0.35, 0.50)
+                self.target_yaw = self.current_yaw
+                self.transition_to(FlightState.TAKEOFF)
+            elif self.state == FlightState.EMERGENCY and self.ekf_healthy:
+                # 里程計與 EKF3 恢復連線：同步當前高度與航向，避免高度/姿態階躍跳變
                 self.prev_vx = self.current_vx
                 self.prev_vy = self.current_vy
                 self.deriv_vx_filt = 0.0
@@ -532,20 +590,20 @@ class MissionPlanner(Node):
         cmd_msg = Twist()
         vel_msg = Twist()
 
-        if not self.has_odom:
+        if not self.has_odom or (self.state == FlightState.STANDBY and not self.ekf_healthy):
             self.publish_state()
             cmd_msg.linear.z = 0.0
             self.publish_control_commands(cmd_msg, vel_msg)
             return
 
         # -------------------------------------------------------------
-        # 步驟 0：里程計看門狗逾時檢查 (Odom Timeout Watchdog Failsafe)
+        # 步驟 0：里程計看門狗逾時與 EKF3 健康度檢查 (Odom & EKF Watchdog Failsafe)
         # -------------------------------------------------------------
         elapsed_since_odom = time.monotonic() - self.last_odom_time
-        if elapsed_since_odom > self.odom_timeout_sec:
+        if elapsed_since_odom > self.odom_timeout_sec or not self.ekf_healthy:
             if self.state != FlightState.EMERGENCY:
                 self.get_logger().error(
-                    f"🚨 [Watchdog Failsafe] 里程計訊號中斷 ({elapsed_since_odom:.2f}s > {self.odom_timeout_sec:.2f}s)！強制切換至 EMERGENCY 水平緩降保護！"
+                    f"🚨 [Watchdog Failsafe] 里程計逾時或 EKF3 異常 (odom_dt={elapsed_since_odom:.2f}s, ekf_ok={self.ekf_healthy})！強制切換至 EMERGENCY 水平緩降保護！"
                 )
                 self.transition_to(FlightState.EMERGENCY)
 
@@ -622,7 +680,8 @@ class MissionPlanner(Node):
             # 使用連續平滑的 z_ref 計算起飛推力，避免硬編碼階躍突變
             err_z_ground = max(0.25, self.z_ref - self.current_z)
             takeoff_thrust = self.hover_thrust + (self.kp_z * err_z_ground) - (self.kd_z * self.current_vz)
-            cmd_msg.linear.z = float(max(self.hover_thrust + 1.2, min(10.0, takeoff_thrust)))
+            takeoff_cap = max(self.hover_thrust + 3.14, self.max_thrust * 0.90)
+            cmd_msg.linear.z = float(max(self.hover_thrust + 1.2, min(takeoff_cap, takeoff_thrust)))
             cmd_msg.angular.x = 0.0
             cmd_msg.angular.y = 0.0
             cmd_msg.angular.z = 0.0
@@ -847,7 +906,7 @@ class MissionPlanner(Node):
         tilt_factor = max(0.85, tilt_factor)
         compensated_thrust = base_thrust / tilt_factor
 
-        final_thrust = max(3.0, min(11.0, compensated_thrust))
+        final_thrust = max(self.min_thrust, min(self.max_thrust, compensated_thrust))
 
         # -------------------------------------------------------------
         # 步驟 8：雙軌發布導航指令 (/cmd_attitude 與 /cmd_vel 與 /drone/flight_state)

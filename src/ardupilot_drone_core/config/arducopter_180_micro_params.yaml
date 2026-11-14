@@ -1,0 +1,46 @@
+ardupilot_flight_controller:
+  ros__parameters:
+    # =====================================================================
+    # 翔大 H7V1 / Kakute H7 180mm 試驗機專用飛控參數 (AUW 0.22kg / 3吋槳)
+    # =====================================================================
+
+    # ArduCopter AC_AttitudeControl_Multi 姿態外環參數 (Angle -> Rate)
+    ATC_ANG_RLL_P: 5.5        # 微型機轉動慣量小，角響應較快，P 增益適度提升
+    ATC_ANG_PIT_P: 5.5
+    ATC_ANG_YAW_P: 4.5
+    ATC_ACCEL_R_MAX: 25.0     # 3 吋機角加速度上限 (rad/s^2)
+    ATC_ACCEL_P_MAX: 25.0
+    ATC_ACCEL_Y_MAX: 8.0
+
+    # ArduCopter AC_PID 角速度內環參數 (Body Angular Rate PID)
+    ATC_RAT_RLL_P: 0.38       # 滾轉角速度比例增益
+    ATC_RAT_RLL_I: 0.12       # 滾轉角速度積分增益
+    ATC_RAT_RLL_D: 0.010      # 滾轉角速度微分增益
+    ATC_RAT_RLL_IMAX: 0.30    # 滾轉積分抗飽和上限 (N·m)
+    ATC_RAT_RLL_FLTD: 25.0    # 微分項 PT1 低通濾波器截止頻率 (Hz)
+    ATC_RAT_RLL_AFF: 0.005    # 目標角加速度前饋增益 (N·m/(rad/s^2))
+
+    ATC_RAT_PIT_P: 0.38
+    ATC_RAT_PIT_I: 0.12
+    ATC_RAT_PIT_D: 0.010
+    ATC_RAT_PIT_IMAX: 0.30
+    ATC_RAT_PIT_FLTD: 25.0
+    ATC_RAT_PIT_AFF: 0.005
+
+    ATC_RAT_YAW_P: 0.55
+    ATC_RAT_YAW_I: 0.06
+    ATC_RAT_YAW_D: 0.00
+    ATC_RAT_YAW_IMAX: 0.20
+    ATC_RAT_YAW_FLTE: 5.0
+
+    # AP_MotorsMatrix 電機混控與 180mm 試驗機懸停推力
+    MOT_THST_HOVER: 2.16      # 標稱懸停總推力 (N, 0.220 kg * 9.81 m/s^2 ≈ 2.16 N)
+    MOT_HOVER_LEARN: true     # 啟用線上自適應懸停推力學習器 (HoverThrustLearner)
+    MOT_MAX_THRUST: 3.0       # 1404 馬達單顆最大推力 (N)
+    MOT_YAW_HEADROOM: 0.25    # 偏航力矩優先度餘量
+    MOT_THST_HEADROOM: 0.85   # 基礎油門上限比例 (預留 15% 姿態餘裕)
+    MOT_SPIN_MIN: 0.04        # 解鎖後最低保底怠速推力 (N)
+    MOT_SPIN_ARM: 0.02        # SPIN_WHEN_ARMED 地面怠速推力 (N)
+    MOT_SPOOL_TIME: 0.35      # 馬達軟啟動斜坡時間 (s)
+    MOT_SLEW_ALPHA: 0.45      # 轉子慣性平滑係數
+    AUTO_ARM_ON_START: true   # 啟動時預設自動解鎖
