@@ -30,6 +30,7 @@ pkill -f gz 2>/dev/null
 pkill -f flight_controller 2>/dev/null
 pkill -f motor_bridge 2>/dev/null
 pkill -f mission_planner 2>/dev/null
+pkill -f sim_mavlink_gcs_bridge 2>/dev/null
 pkill -f parameter_bridge 2>/dev/null
 wait $LAUNCH_PID 2>/dev/null
 

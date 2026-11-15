@@ -119,8 +119,25 @@ def launch_setup(context, *args, **kwargs):
     mavlink_bridge_node = Node(
         package='ardupilot_drone_core',
         executable='ardupilot_mavlink_bridge.py',
+        parameters=[{
+            'fcu_url': LaunchConfiguration('fcu_url'),
+            'gcs_url': LaunchConfiguration('gcs_url'),
+        }],
         output='screen',
         condition=IfCondition(LaunchConfiguration('launch_mavlink_bridge'))
+    )
+
+    # Gazebo 模擬 <-> 官方 Mission Planner / QGC MAVLink 2 UDP 14550 橋接節點
+    sim_gcs_bridge_node = Node(
+        package='ardupilot_drone_core',
+        executable='sim_mavlink_gcs_bridge.py',
+        parameters=[{
+            'gcs_url': LaunchConfiguration('gcs_url'),
+            'nominal_hover_thrust': LaunchConfiguration('hover_thrust'),
+            'max_motor_thrust': LaunchConfiguration('max_motor_thrust'),
+        }],
+        output='screen',
+        condition=IfCondition(LaunchConfiguration('launch_gcs_bridge'))
     )
 
     # 馬達訊號橋接節點 (將 /velocity_controller/commands 轉為 4 顆馬達獨立推力)
@@ -162,6 +179,7 @@ def launch_setup(context, *args, **kwargs):
         bridge,
         controller_node,
         mavlink_bridge_node,
+        sim_gcs_bridge_node,
         motor_bridge_node,
         mission_planner_node,
         dashboard_node
@@ -199,6 +217,21 @@ def generate_launch_description():
             'launch_mavlink_bridge',
             default_value='false',
             description='Whether to launch the external ArduPilot SITL / Pixhawk MAVLink bridge'
+        ),
+        DeclareLaunchArgument(
+            'fcu_url',
+            default_value='udp:127.0.0.1:14551',
+            description='External ArduPilot SITL or FCU URL when launch_mavlink_bridge:=true (avoid colliding with GCS UDP 14550)'
+        ),
+        DeclareLaunchArgument(
+            'launch_gcs_bridge',
+            default_value='true',
+            description='Whether to launch the MAVLink 2 UDP 14550 GCS bridge for ArduPilot Mission Planner / QGC'
+        ),
+        DeclareLaunchArgument(
+            'gcs_url',
+            default_value='127.0.0.1:14550',
+            description='Destination host:port for Mission Planner / QGroundControl UDP telemetry'
         ),
         DeclareLaunchArgument(
             'launch_motor_bridge',

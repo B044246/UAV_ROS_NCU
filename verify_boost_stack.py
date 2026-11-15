@@ -29,11 +29,14 @@ import subprocess
 import sys
 import tempfile
 
+os.environ.setdefault("MAVLINK20", "1")
+
 
 def test_python_syntax():
     print("=== [Test 1] 檢查 Python 模組與驗證腳本 AST 語法結構 ===")
     files = [
         "src/ardupilot_drone_core/scripts/ardupilot_mavlink_bridge.py",
+        "src/ardupilot_drone_core/scripts/sim_mavlink_gcs_bridge.py",
         "src/drone_mission_planner/drone_mission_planner/mission_planner.py",
         "src/drone_mission_planner/drone_mission_planner/teleop_keyboard.py",
         "src/drone_mission_planner/drone_mission_planner/telemetry_dashboard.py",
@@ -500,6 +503,260 @@ def test_ros2_nodes():
 
         bridge.destroy_node()
         planner.destroy_node()
+
+        # 10. [Gazebo <-> Mission Planner GCS UDP 雙向橋接與 Fly-To / Plan 航點整合驗證]
+        import socket
+        from pymavlink import mavutil as _mavutil
+        from geometry_msgs.msg import PoseStamped as _PoseStamped
+        from std_msgs.msg import String as _String, Bool as _Bool, Float64MultiArray as _F64Arr
+        import sim_mavlink_gcs_bridge as sim_gcs_mod
+
+        gcs_rx_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        gcs_rx_sock.bind(('127.0.0.1', 0))
+        gcs_rx_port = gcs_rx_sock.getsockname()[1]
+        gcs_rx_sock.settimeout(0.2)
+
+        sim_bridge = sim_gcs_mod.SimMavlinkGcsBridge()
+        # 驗證預設參數與 arducopter_180_micro_params.yaml 一致 (避免過時 PID 預設值)
+        assert abs(sim_bridge._params['ATC_RAT_RLL_P'] - 0.38) < 1e-6
+        assert abs(sim_bridge._params['ATC_ANG_RLL_P'] - 5.5) < 1e-6
+        assert abs(sim_bridge._params['MOT_SPIN_MIN'] - 0.04) < 1e-6
+
+        # 指向測試用 ephemeral UDP socket，避免干擾真實 14550
+        sim_bridge.gcs_addr = ('127.0.0.1', gcs_rx_port)
+        sim_bridge.wsl_host_ip = None
+
+        # (a) 送入機頭朝北 (yaw=pi/2)、機體前飛 1.0 m/s 的 /odom，驗證 ENU->NED 與 MAVLink 2 推流
+        odom_gcs = Odometry()
+        odom_gcs.pose.pose.position.x = 1.5
+        odom_gcs.pose.pose.position.y = -0.8
+        odom_gcs.pose.pose.position.z = 2.0
+        qw_n, qx_n, qy_n, qz_n = bridge_mod.euler_to_quaternion(0.0, 0.0, math.pi * 0.5)
+        odom_gcs.pose.pose.orientation.w = qw_n
+        odom_gcs.pose.pose.orientation.x = qx_n
+        odom_gcs.pose.pose.orientation.y = qy_n
+        odom_gcs.pose.pose.orientation.z = qz_n
+        odom_gcs.twist.twist.linear.x = 1.0  # 機體前向 (+X_body) = 世界向北 (+Y_ENU)
+        sim_bridge.odom_callback(odom_gcs)
+        sim_bridge.fsm_callback(_String(data='HOVER'))
+        sim_bridge.armed_callback(_Bool(data=True))
+        sim_bridge.motor_callback(_F64Arr(data=[0.54, 0.54, 0.54, 0.54]))
+
+        for _ in range(21):
+            sim_bridge.loop_step()
+
+        rx_mav = _mavutil.mavlink.MAVLink(None)
+        rx_msgs = {}
+        while True:
+            try:
+                pkt, bridge_udp_addr = gcs_rx_sock.recvfrom(4096)
+                for m in rx_mav.parse_buffer(pkt) or []:
+                    rx_msgs[m.get_type()] = m
+            except socket.timeout:
+                break
+
+        for req_t in ('HEARTBEAT', 'ATTITUDE', 'LOCAL_POSITION_NED', 'GLOBAL_POSITION_INT', 'VFR_HUD', 'GPS_RAW_INT', 'SERVO_OUTPUT_RAW', 'SYS_STATUS', 'BATTERY_STATUS', 'EKF_STATUS_REPORT', 'EXTENDED_SYS_STATE', 'HOME_POSITION'):
+            assert req_t in rx_msgs, f"Missing telemetry packet {req_t} from sim_mavlink_gcs_bridge"
+
+        assert rx_msgs['HEARTBEAT'].custom_mode == sim_gcs_mod.COPTER_MODE_GUIDED
+        assert rx_msgs['EXTENDED_SYS_STATE'].landed_state == _mavutil.mavlink.MAV_LANDED_STATE_IN_AIR
+        assert abs(rx_msgs['ATTITUDE'].yaw) < 1e-4, f"Expected NED yaw=0 (North), got {rx_msgs['ATTITUDE'].yaw}"
+        lpn = rx_msgs['LOCAL_POSITION_NED']
+        assert abs(lpn.x - (-0.8)) < 1e-4 and abs(lpn.y - 1.5) < 1e-4 and abs(lpn.z - (-2.0)) < 1e-4
+        assert abs(lpn.vx - 1.0) < 1e-4 and abs(lpn.vy) < 1e-4
+
+        # (b) 測試 GCS -> Bridge 下行命令 (CAPABILITIES, PARAM_REQUEST_LIST, PARAM_SET, SET_MODE unsupported ACK)
+        gcs_tx_buf = sim_gcs_mod._MavOutBuffer()
+        gcs_mav = _mavutil.mavlink.MAVLink(gcs_tx_buf, srcSystem=255, srcComponent=190)
+        gcs_mav.command_long_send(1, 1, _mavutil.mavlink.MAV_CMD_REQUEST_AUTOPILOT_CAPABILITIES, 0, 1, 0, 0, 0, 0, 0, 0)
+        gcs_mav.set_mode_send(1, _mavutil.mavlink.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, 99)  # unsupported mode -> must ACK UNSUPPORTED
+        gcs_mav.param_request_list_send(1, 1)
+        gcs_mav.param_set_send(1, 1, b'ATC_RAT_RLL_P', 0.22, _mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
+        gcs_mav.param_set_send(1, 1, b'NON_EXIST_P', 1.0, _mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
+        gcs_rx_sock.sendto(gcs_tx_buf.drain(), bridge_udp_addr)
+
+        got_params = {}
+        got_version = False
+        got_unsupported_ack = False
+        for _ in range(15):
+            sim_bridge.loop_step()
+            while True:
+                try:
+                    pkt, _ = gcs_rx_sock.recvfrom(4096)
+                    for m in rx_mav.parse_buffer(pkt) or []:
+                        if m.get_type() == 'AUTOPILOT_VERSION':
+                            got_version = True
+                        elif m.get_type() == 'COMMAND_ACK' and m.command == _mavutil.mavlink.MAV_CMD_DO_SET_MODE:
+                            if m.result == _mavutil.mavlink.MAV_RESULT_UNSUPPORTED:
+                                got_unsupported_ack = True
+                        elif m.get_type() == 'PARAM_VALUE':
+                            pid = m.param_id.rstrip('\x00') if isinstance(m.param_id, str) else m.param_id.split(b'\x00', 1)[0].decode()
+                            got_params[pid] = m.param_value
+                except socket.timeout:
+                    break
+        assert got_version is True, "AUTOPILOT_VERSION not received"
+        assert got_unsupported_ack is True, "Unsupported SET_MODE must still emit COMMAND_ACK"
+        assert len(got_params) == len(sim_bridge._param_names), f"Expected all {len(sim_bridge._param_names)} params, got {len(got_params)}"
+        assert abs(sim_bridge._params['ATC_RAT_RLL_P'] - 0.22) < 1e-6
+
+        # (c) 測試 Mission Planner PLAN 頁籤航點上傳 (含亂序/重試與無效(0,0)過濾)、Guided Fly-To-Here (含 AMSL) 與速度包保護
+        goto_received = []
+        orig_goto_pub = sim_bridge.goto_pub.publish
+        sim_bridge.goto_pub.publish = lambda m: (goto_received.append(m), orig_goto_pub(m))
+        wp_received = []
+        orig_wp_pub = sim_bridge.waypoints_pub.publish
+        sim_bridge.waypoints_pub.publish = lambda m: (wp_received.append(m), orig_wp_pub(m))
+        teleop_received = []
+        orig_teleop_pub = sim_bridge.teleop_pub.publish
+        sim_bridge.teleop_pub.publish = lambda m: (teleop_received.append(m), orig_teleop_pub(m))
+
+        t_lat, t_lon, _ = sim_bridge.enu_to_gps(2.0, -1.5, 2.5)
+        gcs_mav.set_position_target_global_int_send(
+            0, 1, 1, _mavutil.mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, 0b0000111111111000,
+            int(round(t_lat * 1e7)), int(round(t_lon * 1e7)), 2.5,
+            0, 0, 0, 0, 0, 0, 0, 0
+        )
+        # 測試 AMSL frame (MAV_FRAME_GLOBAL_INT) 高度換算
+        gcs_mav.set_position_target_global_int_send(
+            0, 1, 1, _mavutil.mavlink.MAV_FRAME_GLOBAL_INT, 0b0000111111111000,
+            int(round(t_lat * 1e7)), int(round(t_lon * 1e7)), sim_bridge.home_alt_m + 3.2,
+            0, 0, 0, 0, 0, 0, 0, 0
+        )
+        # 測試純速度型 LOCAL_NED (X_IGNORE|Y_IGNORE|Z_IGNORE)，不得誤飛向 (0, 0)
+        gcs_mav.set_position_target_local_ned_send(
+            0, 1, 1, _mavutil.mavlink.MAV_FRAME_BODY_OFFSET_NED, 0b0000111111000111,
+            0.0, 0.0, 0.0, 0.6, -0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+        )
+        gcs_mav.mission_count_send(1, 1, 4, 0)
+        gcs_rx_sock.sendto(gcs_tx_buf.drain(), bridge_udp_addr)
+        sim_bridge.loop_step()
+
+        # 回應 MISSION_REQUEST_INT，刻意測試 seq 重複 (0, 0) + 亂序 (2, 1) + 無效座標 seq=3 (0, 0) 過濾
+        w1_lat, w1_lon, _ = sim_bridge.enu_to_gps(1.2, 1.8, 2.2)
+        w2_lat, w2_lon, _ = sim_bridge.enu_to_gps(-1.5, 1.0, 2.8)
+        upload_items = [
+            (0, sim_bridge.home_lat, sim_bridge.home_lon, 0.0),
+            (0, sim_bridge.home_lat, sim_bridge.home_lon, 0.0),
+            (2, w2_lat, w2_lon, 2.8),
+            (1, w1_lat, w1_lon, 2.2),
+            (3, 0.0, 0.0, 2.0),
+        ]
+        for seq_i, la_i, lo_i, al_i in upload_items:
+            gcs_mav.mission_item_int_send(
+                1, 1, seq_i, _mavutil.mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT,
+                _mavutil.mavlink.MAV_CMD_NAV_WAYPOINT, 0, 1, 0, 0, 0, 0,
+                int(round(la_i * 1e7)), int(round(lo_i * 1e7)), al_i, 0
+            )
+            gcs_rx_sock.sendto(gcs_tx_buf.drain(), bridge_udp_addr)
+            sim_bridge.loop_step()
+
+        got_mission_ack = False
+        while True:
+            try:
+                pkt, _ = gcs_rx_sock.recvfrom(4096)
+                for m in rx_mav.parse_buffer(pkt) or []:
+                    if m.get_type() == 'MISSION_ACK':
+                        got_mission_ack = True
+            except socket.timeout:
+                break
+        assert got_mission_ack is True, "MISSION_ACK not received"
+        assert len(goto_received) == 2, f"Expected 2 goto_pose (no spurious goto from velocity packet), got {len(goto_received)}"
+        assert len(teleop_received) == 1 and abs(teleop_received[0].linear.x - 0.6) < 1e-4 and abs(teleop_received[0].linear.y - 0.2) < 1e-4
+        gp = goto_received[0].pose.position
+        assert abs(gp.x - 2.0) < 1e-2 and abs(gp.y - (-1.5)) < 1e-2 and abs(gp.z - 2.5) < 1e-2
+        assert abs(goto_received[1].pose.position.z - 3.2) < 1e-2, f"AMSL alt conversion failed: {goto_received[1].pose.position.z}"
+        assert len(wp_received) == 1 and len(sim_bridge.patrol_waypoints_enu) == 2
+
+        # 測試 MISSION_CLEAR_ALL 會同步重設 /drone/patrol_waypoints
+        gcs_mav.mission_clear_all_send(1, 1, 0)
+        gcs_rx_sock.sendto(gcs_tx_buf.drain(), bridge_udp_addr)
+        sim_bridge.loop_step()
+        assert len(wp_received) == 2 and len(sim_bridge.patrol_waypoints_enu) == 1
+
+        # 測試 ArduPilot Mission Planner "Fly To Here" 傳統導引封包 (MISSION_ITEM_INT current=2) 與 Fence 列表隔離
+        g_lat, g_lon, _ = sim_bridge.enu_to_gps(-1.2, 1.4, 2.3)
+        gcs_mav.mission_item_int_send(
+            1, 1, 0, _mavutil.mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT,
+            _mavutil.mavlink.MAV_CMD_NAV_WAYPOINT, 2, 1, 0, 0, 0, 0,
+            int(round(g_lat * 1e7)), int(round(g_lon * 1e7)), 2.3, 0
+        )
+        gcs_mav.mission_request_list_send(1, 1, 1)  # MAV_MISSION_TYPE_FENCE
+        gcs_rx_sock.sendto(gcs_tx_buf.drain(), bridge_udp_addr)
+        sim_bridge.loop_step()
+
+        got_guided_ack = False
+        got_fence_zero = False
+        while True:
+            try:
+                pkt, _ = gcs_rx_sock.recvfrom(4096)
+                for m in rx_mav.parse_buffer(pkt) or []:
+                    if m.get_type() == 'MISSION_ACK':
+                        got_guided_ack = True
+                    elif m.get_type() == 'MISSION_COUNT' and getattr(m, 'mission_type', 0) == 1:
+                        got_fence_zero = (m.count == 0)
+            except socket.timeout:
+                break
+        assert got_guided_ack is True, "MISSION_ACK not received for guided current=2 Fly-To"
+        assert got_fence_zero is True, "Fence MISSION_REQUEST_LIST should report 0 items"
+        assert len(goto_received) == 3
+        gp_mp = goto_received[2].pose.position
+        assert abs(gp_mp.x - (-1.2)) < 1e-2 and abs(gp_mp.y - 1.4) < 1e-2 and abs(gp_mp.z - 2.3) < 1e-2
+
+        # (d) 驗證 MissionPlanner 接收 /drone/goto_pose、圍欄夾限、觸地重起飛、EMERGENCY 鎖定、LANDING->HOVER 鎖高與 GCS Disarm 安全切斷
+        planner2 = MissionPlanner()
+        planner2.odom_callback(odom_gcs)
+        planner2.state = FlightState.HOVER
+        planner2.goto_pose_callback(goto_received[0])
+        assert abs(planner2.target_x - 2.0) < 1e-2 and abs(planner2.target_y - (-1.5)) < 1e-2 and abs(planner2.target_z - 2.5) < 1e-2
+
+        oob_pose = _PoseStamped()
+        oob_pose.pose.position.x = 99.0
+        oob_pose.pose.position.y = -99.0
+        oob_pose.pose.position.z = 50.0
+        planner2.goto_pose_callback(oob_pose)
+        assert abs(planner2.target_x - 3.7) < 1e-6 and abs(planner2.target_y - (-3.7)) < 1e-6 and abs(planner2.target_z - 5.9) < 1e-6
+
+        # 動態調整 fence_radius 參數
+        from rclpy.parameter import Parameter as _RclpyParam
+        planner2.set_parameters([_RclpyParam('fence_radius', value=6.0), _RclpyParam('fence_alt_max', value=8.0)])
+        assert planner2.bound_x == [-6.0, 6.0] and planner2.bound_z[1] == 8.0
+
+        planner2.patrol_waypoints_callback(wp_received[0])
+        assert len(planner2.patrol_waypoints) == 2
+
+        # LANDING -> HOVER 中斷降落應鎖定當前高度而非飆回舊 target_z
+        planner2.state = FlightState.LANDING
+        planner2.current_z = 1.1
+        planner2.target_z = 4.5
+        abort_land_twist = Twist()
+        abort_land_twist.angular.y = 0.0
+        planner2.teleop_callback(abort_land_twist)
+        assert planner2.state == FlightState.HOVER and abs(planner2.target_z - 1.1) < 1e-6
+
+        # GCS Disarm (armed_state=False) 應將空中 FSM 退回 STANDBY 並切斷推力，避免重解鎖暴衝
+        cmd_disarm_check = []
+        orig_pub_ctrl = planner2.publish_control_commands
+        planner2.publish_control_commands = lambda c, v: (cmd_disarm_check.append(c.linear.z), orig_pub_ctrl(c, v))
+        planner2.armed_state_callback(_Bool(data=False))
+        assert planner2.state == FlightState.STANDBY and planner2.is_armed is False
+        planner2.control_loop()
+        assert len(cmd_disarm_check) >= 1 and cmd_disarm_check[-1] == 0.0
+        planner2.armed_state_callback(_Bool(data=True))
+
+        planner2.state = FlightState.LANDING
+        planner2.current_z = 0.05
+        planner2.goto_pose_callback(goto_received[0])
+        assert planner2.state == FlightState.TAKEOFF
+
+        planner2.state = FlightState.EMERGENCY
+        planner2.target_x = 0.0
+        planner2.goto_pose_callback(goto_received[0])
+        assert planner2.state == FlightState.EMERGENCY and planner2.target_x == 0.0
+
+        gcs_rx_sock.close()
+        sim_bridge.destroy_node()
+        planner2.destroy_node()
+        print("  [PASS] Gazebo <-> Mission Planner MAVLink 2 UDP 14550 bridge (telemetry, params, PLAN WPs, Fly-To & safety bounds) verified")
     finally:
         rclpy.shutdown()
 

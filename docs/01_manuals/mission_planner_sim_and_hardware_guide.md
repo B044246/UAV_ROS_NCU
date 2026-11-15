@@ -146,15 +146,15 @@ flowchart LR
 
 ### 5.3 Gazebo 模擬參數 ↔ Mission Planner 參數對照表
 
-在方案一 Gazebo 模擬中，`sim_mavlink_gcs_bridge.py` 會將關鍵控制參數即時暴露於 Mission Planner 的 **Full Parameter List**，修改後會透過 ROS 2 `SetParameters` 即時同步給 C++ 200Hz 控制器：
+在方案一 Gazebo 模擬中，`sim_mavlink_gcs_bridge.py` 會在啟動及連線讀取參數時自動透過 ROS 2 `GetParameters` 向 C++ 200Hz 控制器同步最新數值並暴露於 Mission Planner 的 **Full Parameter List**；在地面站修改後亦會透過 `SetParameters` 即時生效：
 
 | Mission Planner 參數 | 本專案檔案位置 | 180mm 試驗機預設值 | 物理意義 |
 | :--- | :--- | :--- | :--- |
-| `ATC_ANG_RLL_P` / `PIT_P` / `YAW_P` | `arducopter_180_micro_params.yaml` | `4.5` | 外環角度 P 增益 (`sqrt_controller`) |
-| `ATC_RAT_RLL_P` / `I` / `D` / `AFF` | `arducopter_180_micro_params.yaml` | `0.14` / `0.05` / `0.004` / `0.003` | 內環 200Hz 角速度 PID 與角加速度前饋 |
+| `ATC_ANG_RLL_P` / `PIT_P` / `YAW_P` | `arducopter_180_micro_params.yaml` | `5.5` / `5.5` / `4.5` | 外環角度 P 增益 (`sqrt_controller`) |
+| `ATC_RAT_RLL_P` / `I` / `D` / `AFF` | `arducopter_180_micro_params.yaml` | `0.38` / `0.12` / `0.010` / `0.005` | 內環 200Hz 角速度 PID 與角加速度前饋 |
 | `MOT_THST_HOVER` | `sim.launch.py` (`hover_thrust`) | `2.16` (模擬牛頓 N) / `0.25` (實機比例) | 懸停基準推力（模擬器中為總重力 $0.22\times 9.81 \approx 2.16\text{N}$） |
-| `MOT_SPIN_MIN` / `MOT_SPIN_ARM` | `arducopter_180_micro_params.yaml` | `0.05` / `0.03` | 最小怠速保底與解鎖怠速 |
-| `FENCE_RADIUS` / `FENCE_ALT_MAX` | `mission_planner.py` (`bound_x/y/z`) | `4.0 m` / `6.0 m` | 軟體空間感知安全圍欄 |
+| `MOT_SPIN_MIN` / `MOT_SPIN_ARM` | `arducopter_180_micro_params.yaml` | `0.04` / `0.02` | 最小怠速保底與解鎖怠速 |
+| `FENCE_RADIUS` / `FENCE_ALT_MAX` | `mission_planner.py` (`fence_radius` / `fence_alt_max`) | `4.0 m` / `6.0 m` | 軟體空間感知安全圍欄（支援 Mission Planner 即時調整） |
 
 ---
 

@@ -24,6 +24,8 @@ import math
 import os
 import socket
 import time
+
+os.environ.setdefault('MAVLINK20', '1')
 import rclpy
 from rclpy.node import Node
 from rcl_interfaces.msg import SetParametersResult

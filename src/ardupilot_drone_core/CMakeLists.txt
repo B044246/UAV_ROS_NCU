@@ -30,6 +30,7 @@ install(TARGETS
 # 安裝 MAVLink / SITL 橋接節點腳本
 install(PROGRAMS
   scripts/ardupilot_mavlink_bridge.py
+  scripts/sim_mavlink_gcs_bridge.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

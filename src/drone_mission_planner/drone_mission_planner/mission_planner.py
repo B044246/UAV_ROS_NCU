@@ -5,7 +5,7 @@ from enum import Enum
 import rclpy
 from rclpy.node import Node
 from rcl_interfaces.msg import SetParametersResult
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import PoseStamped, Twist
 from nav_msgs.msg import Odometry
 from std_msgs.msg import Float64, Float64MultiArray, String, Bool
 
@@ -58,6 +58,8 @@ class MissionPlanner(Node):
         self.declare_parameter('min_thrust', 0.6)
         self.declare_parameter('max_thrust', 8.0)
         self.declare_parameter('require_ekf_healthy', False)
+        self.declare_parameter('fence_radius', 4.0)
+        self.declare_parameter('fence_alt_max', 6.0)
 
         self.default_takeoff_z = float(self.get_parameter('takeoff_altitude').value)
         self.takeoff_climb_rate = float(self.get_parameter('takeoff_climb_rate').value)
@@ -72,6 +74,8 @@ class MissionPlanner(Node):
         self.min_thrust = max(0.0, float(self.get_parameter('min_thrust').value))
         self.max_thrust = float(self.get_parameter('max_thrust').value)
         self.require_ekf_healthy = bool(self.get_parameter('require_ekf_healthy').value)
+        init_fence_r = max(1.0, float(self.get_parameter('fence_radius').value))
+        init_fence_z = max(1.5, float(self.get_parameter('fence_alt_max').value))
 
         self.add_on_set_parameters_callback(self._on_parameter_change)
 
@@ -96,12 +100,21 @@ class MissionPlanner(Node):
             Float64, '/ardupilot/learned_hover_thrust', self.learned_hover_callback, 10)
         self.ekf_sub = self.create_subscription(
             Bool, '/ardupilot/ekf_healthy', self.ekf_health_callback, 10)
+        self.armed_sub = self.create_subscription(
+            Bool, '/ardupilot/armed_state', self.armed_state_callback, 10)
+        self.goto_sub = self.create_subscription(
+            PoseStamped, '/drone/goto_pose', self.goto_pose_callback, 10)
+        self.waypoints_sub = self.create_subscription(
+            Float64MultiArray, '/drone/patrol_waypoints', self.patrol_waypoints_callback, 10)
 
         # === 有限狀態機 (FSM State) ===
         self.state = FlightState.STANDBY
         self.emergency_start_time = 0.0
         self.emergency_disarmed = False
         self.ekf_healthy = not self.require_ekf_healthy
+        self.is_armed = True
+        self._prev_armed_msg = None
+        self._arm_cmd_grace_until = 0.0
 
         # === 當前實際狀態 (World ENU Frame) ===
         self.current_x = 0.0
@@ -144,10 +157,10 @@ class MissionPlanner(Node):
         self.rth_mode = False
 
         # === 空間邊界設定 (Software Spatial Geofence Bounding Box) ===
-        self.bound_x = [-4.0, 4.0]  # X 軸安全邊界 (m)
-        self.bound_y = [-4.0, 4.0]  # Y 軸安全邊界 (m)
-        self.bound_z = [0.35, 6.0]  # Z 軸安全高度 (m)
-        self.safety_margin = 0.6    # 邊界感測預警與柔性排斥煞車緩衝區 (m)
+        self.bound_x = [-init_fence_r, init_fence_r]  # X 軸安全邊界 (m)
+        self.bound_y = [-init_fence_r, init_fence_r]  # Y 軸安全邊界 (m)
+        self.bound_z = [0.35, init_fence_z]           # Z 軸安全高度 (m)
+        self.safety_margin = 0.6                      # 邊界感測預警與柔性排斥煞車緩衝區 (m)
 
         # 6 方位感測器即時測距值 [d_front, d_back, d_left, d_right, d_top, d_bottom]
         self.spatial_distances = [4.0, 4.0, 4.0, 4.0, 4.0, 2.0]
@@ -242,6 +255,13 @@ class MissionPlanner(Node):
                 self.max_thrust = max(self.min_thrust + 1.0, float(param.value))
             elif param.name == 'require_ekf_healthy':
                 self.require_ekf_healthy = bool(param.value)
+            elif param.name == 'fence_radius':
+                r = max(1.0, float(param.value))
+                self.bound_x = [-r, r]
+                self.bound_y = [-r, r]
+            elif param.name == 'fence_alt_max':
+                z_max = max(1.5, float(param.value))
+                self.bound_z = [self.bound_z[0], z_max]
             elif param.name == 'control_mode':
                 mode_val = str(param.value).strip().lower()
                 if mode_val not in ('dual', 'auto', 'attitude', 'velocity'):
@@ -362,10 +382,32 @@ class MissionPlanner(Node):
                 )
                 self.transition_to(FlightState.EMERGENCY)
         else:
-            if self.state == FlightState.STANDBY and self.has_odom:
+            if self.state == FlightState.STANDBY and self.has_odom and self.is_armed:
                 self.z_ref = max(self.current_z + 0.35, 0.50)
                 self.target_yaw = self.current_yaw
                 self.transition_to(FlightState.TAKEOFF)
+
+    def armed_state_callback(self, msg: Bool):
+        """同步底層飛控解鎖/上鎖狀態 (/ardupilot/armed_state)，防止 GCS 緊急上鎖後重解鎖直接暴衝起飛"""
+        armed = bool(msg.data)
+        now = time.monotonic()
+        if not armed:
+            if now < self._arm_cmd_grace_until:
+                return
+            was_armed = (self._prev_armed_msg is True) or self.is_armed
+            self.is_armed = False
+            self._prev_armed_msg = False
+            if was_armed:
+                self.integral_z = 0.0
+                self.integral_vx = 0.0
+                self.integral_vy = 0.0
+                self.cmd_pitch_smoothed = 0.0
+                self.cmd_roll_smoothed = 0.0
+                if self.state not in (FlightState.STANDBY, FlightState.LANDING, FlightState.EMERGENCY):
+                    self.transition_to(FlightState.STANDBY)
+        else:
+            self.is_armed = True
+            self._prev_armed_msg = True
 
     def transition_to(self, new_state: FlightState):
         """執行標準 FSM 狀態切換、L1 航段錨定與邊界感知無擾動風場積分轉移 (Bumpless Wind Integral Retention)"""
@@ -472,6 +514,8 @@ class MissionPlanner(Node):
                 self.target_vx_body = 0.0
                 self.target_vy_body = 0.0
                 self.z_ref = max(self.current_z + 0.35, 0.50)
+                self.is_armed = True
+                self._arm_cmd_grace_until = time.monotonic() + 0.5
                 arm_msg = Bool()
                 arm_msg.data = True
                 self.arm_pub.publish(arm_msg)
@@ -482,6 +526,67 @@ class MissionPlanner(Node):
             # 停止打舵或收到急停信標 (angular.y <= 0.0)
             if self.state in (FlightState.MANUAL, FlightState.PATROL, FlightState.RTH):
                 self.transition_to(FlightState.HOVER)
+            elif self.state == FlightState.LANDING and self.current_z >= 0.20 and abs(msg.angular.y) < 0.1:
+                self.target_z = max(self.bound_z[0] + 0.1, min(self.bound_z[1] - 0.1, self.current_z))
+                self.z_ref = self.target_z
+                self.transition_to(FlightState.HOVER)
+
+    def goto_pose_callback(self, msg: PoseStamped):
+        """接收來自 Mission Planner / 外部 GCS 之導引目標點 (GUIDED Fly-To-Here / Takeoff)"""
+        if self.state == FlightState.EMERGENCY:
+            self.get_logger().warn("⚠️ 處於 EMERGENCY 保護狀態，忽略 /drone/goto_pose 指令")
+            return
+
+        gx = max(self.bound_x[0] + 0.3, min(self.bound_x[1] - 0.3, float(msg.pose.position.x)))
+        gy = max(self.bound_y[0] + 0.3, min(self.bound_y[1] - 0.3, float(msg.pose.position.y)))
+        gz = max(self.bound_z[0] + 0.1, min(self.bound_z[1] - 0.1, float(msg.pose.position.z)))
+
+        if (self.state == FlightState.LANDING and self.current_z < 0.20) or (
+            self.state == FlightState.STANDBY and self.has_odom and self.ekf_healthy
+        ):
+            self.target_vx_body = 0.0
+            self.target_vy_body = 0.0
+            self.target_z = gz
+            self.z_ref = max(self.current_z + 0.35, 0.50)
+            self.is_armed = True
+            self._arm_cmd_grace_until = time.monotonic() + 0.5
+            arm_msg = Bool()
+            arm_msg.data = True
+            self.arm_pub.publish(arm_msg)
+            self.transition_to(FlightState.TAKEOFF)
+            self.get_logger().info(f"🚀 [GCS Takeoff] 觸發安全平滑起飛至目標高度 {gz:.2f}m")
+            return
+
+        if self.state != FlightState.STANDBY:
+            self.transition_to(FlightState.HOVER)
+            self.target_x = gx
+            self.target_y = gy
+            self.target_z = gz
+            self.seg_start_x = self.current_x
+            self.seg_start_y = self.current_y
+            self.was_moving = False
+            self.position_locked = True
+            if self.auto_yaw_lookahead and math.hypot(gx - self.current_x, gy - self.current_y) > 0.25:
+                self.target_yaw = math.atan2(gy - self.current_y, gx - self.current_x)
+            self.get_logger().info(f"🎯 [GCS Fly-To] 目標定點切換為 ENU=({gx:.2f}, {gy:.2f}, {gz:.2f})")
+
+    def patrol_waypoints_callback(self, msg: Float64MultiArray):
+        """接收來自 Mission Planner PLAN 頁籤上傳之 3D 巡航航點清單 [x0, y0, z0, ...]"""
+        data = list(msg.data)
+        if len(data) < 3:
+            return
+        new_wps = []
+        for i in range(0, len(data) - 2, 3):
+            wx = max(self.bound_x[0] + 0.3, min(self.bound_x[1] - 0.3, float(data[i])))
+            wy = max(self.bound_y[0] + 0.3, min(self.bound_y[1] - 0.3, float(data[i + 1])))
+            wz = max(self.bound_z[0] + 0.1, min(self.bound_z[1] - 0.1, float(data[i + 2])))
+            new_wps.append((wx, wy, wz))
+        if new_wps:
+            self.patrol_waypoints = new_wps
+            self.current_wp_idx = 0
+            self.seg_start_x = self.current_x
+            self.seg_start_y = self.current_y
+            self.get_logger().info(f"🗺️ [GCS Mission] 已更新 {len(new_wps)} 個巡航航點 (安全圍欄夾限完成)")
 
     def odom_callback(self, msg: Odometry):
         """
@@ -531,13 +636,13 @@ class MissionPlanner(Node):
             self.target_yaw = self.current_yaw
             self.position_locked = True
             self.has_odom = True
-            if self.ekf_healthy:
+            if self.ekf_healthy and self.is_armed:
                 self.transition_to(FlightState.TAKEOFF)
         else:
             self.current_vx = alpha * raw_world_vx + (1.0 - alpha) * self.current_vx
             self.current_vy = alpha * raw_world_vy + (1.0 - alpha) * self.current_vy
             self.current_vz = alpha * raw_world_vz + (1.0 - alpha) * self.current_vz
-            if self.state == FlightState.STANDBY and self.ekf_healthy:
+            if self.state == FlightState.STANDBY and self.ekf_healthy and self.is_armed:
                 self.z_ref = max(self.current_z + 0.35, 0.50)
                 self.target_yaw = self.current_yaw
                 self.transition_to(FlightState.TAKEOFF)
@@ -590,7 +695,7 @@ class MissionPlanner(Node):
         cmd_msg = Twist()
         vel_msg = Twist()
 
-        if not self.has_odom or (self.state == FlightState.STANDBY and not self.ekf_healthy):
+        if not self.has_odom or not self.is_armed or (self.state == FlightState.STANDBY and not self.ekf_healthy):
             self.publish_state()
             cmd_msg.linear.z = 0.0
             self.publish_control_commands(cmd_msg, vel_msg)
