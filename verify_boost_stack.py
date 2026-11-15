@@ -572,6 +572,7 @@ def test_ros2_nodes():
         gcs_mav.set_mode_send(1, _mavutil.mavlink.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, 99)  # unsupported mode -> must ACK UNSUPPORTED
         gcs_mav.param_request_list_send(1, 1)
         gcs_mav.param_set_send(1, 1, b'ATC_RAT_RLL_P', 0.22, _mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
+        gcs_mav.param_set_send(1, 1, b'ATC_RAT_RLL_P', float('nan'), _mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
         gcs_mav.param_set_send(1, 1, b'NON_EXIST_P', 1.0, _mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
         gcs_rx_sock.sendto(gcs_tx_buf.drain(), bridge_udp_addr)
 
@@ -702,6 +703,34 @@ def test_ros2_nodes():
         gp_mp = goto_received[2].pose.position
         assert abs(gp_mp.x - (-1.2)) < 1e-2 and abs(gp_mp.y - 1.4) < 1e-2 and abs(gp_mp.z - 2.3) < 1e-2
 
+        # 測試 Read WPs (seq=0 Home AMSL 140m, MISSION_REQUEST -> MISSION_ITEM, MISSION_REQUEST_INT -> MISSION_ITEM_INT, Fence item request -> UNSUPPORTED)
+        gcs_mav.mission_request_int_send(1, 1, 0, 0)
+        gcs_mav.mission_request_send(1, 1, 1, 0)
+        gcs_mav.mission_request_int_send(1, 1, 0, 1)  # Fence seq=0 -> must NOT return mission item
+        gcs_rx_sock.sendto(gcs_tx_buf.drain(), bridge_udp_addr)
+        sim_bridge.loop_step()
+
+        got_home_item_int = None
+        got_wp1_item_float = None
+        got_fence_unsupported = False
+        while True:
+            try:
+                pkt, _ = gcs_rx_sock.recvfrom(4096)
+                for m in rx_mav.parse_buffer(pkt) or []:
+                    if m.get_type() == 'MISSION_ITEM_INT' and m.seq == 0:
+                        got_home_item_int = m
+                    elif m.get_type() == 'MISSION_ITEM' and m.seq == 1:
+                        got_wp1_item_float = m
+                    elif m.get_type() == 'MISSION_ACK' and getattr(m, 'mission_type', 0) == 1 and m.type == _mavutil.mavlink.MAV_MISSION_UNSUPPORTED:
+                        got_fence_unsupported = True
+            except socket.timeout:
+                break
+        assert got_home_item_int is not None and abs(got_home_item_int.z - sim_bridge.home_alt_m) < 1e-2, (
+            f"Home seq=0 AMSL alt must equal home_alt_m ({sim_bridge.home_alt_m}), got {getattr(got_home_item_int, 'z', None)}"
+        )
+        assert got_wp1_item_float is not None, "MISSION_REQUEST must reply with MISSION_ITEM"
+        assert got_fence_unsupported is True, "Fence MISSION_REQUEST_INT must return MAV_MISSION_UNSUPPORTED"
+
         # (d) 驗證 MissionPlanner 接收 /drone/goto_pose、圍欄夾限、觸地重起飛、EMERGENCY 鎖定、LANDING->HOVER 鎖高與 GCS Disarm 安全切斷
         planner2 = MissionPlanner()
         planner2.odom_callback(odom_gcs)
@@ -747,6 +776,17 @@ def test_ros2_nodes():
         planner2.current_z = 0.05
         planner2.goto_pose_callback(goto_received[0])
         assert planner2.state == FlightState.TAKEOFF
+        odom_after_to = Odometry()
+        odom_after_to.pose.pose.position.x = 0.0
+        odom_after_to.pose.pose.position.y = 0.0
+        odom_after_to.pose.pose.position.z = goto_received[0].pose.position.z
+        odom_after_to.pose.pose.orientation.w = 1.0
+        planner2.odom_callback(odom_after_to)
+        planner2.z_ref = goto_received[0].pose.position.z
+        planner2.control_loop()
+        assert planner2.state == FlightState.HOVER
+        assert abs(planner2.target_x - goto_received[0].pose.position.x) < 1e-2
+        assert abs(planner2.target_y - goto_received[0].pose.position.y) < 1e-2
 
         planner2.state = FlightState.EMERGENCY
         planner2.target_x = 0.0

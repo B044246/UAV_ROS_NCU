@@ -549,31 +549,48 @@ class SimMavlinkGcsBridge(Node):
         # seq 0 為 Home，seq 1..N 為 patrol_waypoints_enu
         return 1 + len(self.patrol_waypoints_enu)
 
-    def _send_mission_item(self, seq: int, target_sys: int, target_comp: int):
+    def _send_mission_item(self, seq: int, target_sys: int, target_comp: int, use_int: bool = True):
         total = self._get_mission_items_count()
         if seq < 0 or seq >= total:
+            self.mav.mission_ack_send(
+                target_sys, target_comp, mavutil.mavlink.MAV_MISSION_INVALID_SEQUENCE, 0
+            )
             return
         if seq == 0:
-            lat, lon, _ = self.enu_to_gps(0.0, 0.0, 0.0)
-            alt_rel = 0.0
+            lat, lon, alt_amsl = self.enu_to_gps(0.0, 0.0, 0.0)
+            alt_val = float(alt_amsl)
             frame = mavutil.mavlink.MAV_FRAME_GLOBAL
         else:
             wx, wy, wz = self.patrol_waypoints_enu[seq - 1]
             lat, lon, _ = self.enu_to_gps(wx, wy, wz)
-            alt_rel = float(wz)
+            alt_val = float(wz)
             frame = mavutil.mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT
-        self.mav.mission_item_int_send(
-            target_sys, target_comp, seq,
-            frame,
-            mavutil.mavlink.MAV_CMD_NAV_WAYPOINT,
-            1 if seq == 0 else 0,
-            1,
-            0.0, 0.0, 0.0, 0.0,
-            int(round(lat * 1e7)),
-            int(round(lon * 1e7)),
-            alt_rel,
-            0,
-        )
+        if use_int:
+            self.mav.mission_item_int_send(
+                target_sys, target_comp, seq,
+                frame,
+                mavutil.mavlink.MAV_CMD_NAV_WAYPOINT,
+                1 if seq == 0 else 0,
+                1,
+                0.0, 0.0, 0.0, 0.0,
+                int(round(lat * 1e7)),
+                int(round(lon * 1e7)),
+                alt_val,
+                0,
+            )
+        else:
+            self.mav.mission_item_send(
+                target_sys, target_comp, seq,
+                frame,
+                mavutil.mavlink.MAV_CMD_NAV_WAYPOINT,
+                1 if seq == 0 else 0,
+                1,
+                0.0, 0.0, 0.0, 0.0,
+                float(lat),
+                float(lon),
+                alt_val,
+                0,
+            )
 
     def handle_incoming_mavlink(self, msg):
         mtype = msg.get_type()
@@ -612,10 +629,12 @@ class SimMavlinkGcsBridge(Node):
                 self.arm_pub.publish(arm_msg)
                 self._send_statustext('Armed via GCS' if arm else 'Disarmed via GCS', severity=4)
             elif cmd_id == mavutil.mavlink.MAV_CMD_NAV_TAKEOFF:
-                alt = max(0.5, min(5.8, float(msg.param7) if msg.param7 > 0.1 else 2.0))
+                max_alt = max(1.0, float(self._params.get('FENCE_ALT_MAX', 6.0)) - 0.1)
+                alt = max(0.5, min(max_alt, float(msg.param7) if msg.param7 > 0.1 else 2.0))
                 arm_msg = Bool()
                 arm_msg.data = True
                 self.arm_pub.publish(arm_msg)
+                self.manual_mode_override = COPTER_MODE_GUIDED
                 self._publish_goto_enu(self.enu_x, self.enu_y, alt)
                 self._send_statustext(f'Takeoff target set to {alt:.1f}m')
             elif cmd_id == mavutil.mavlink.MAV_CMD_NAV_RETURN_TO_LAUNCH:
@@ -645,6 +664,7 @@ class SimMavlinkGcsBridge(Node):
                     gx, gy, gz = self.enu_x, self.enu_y, alt
                 else:
                     gx, gy, gz = self.gps_to_enu(float(msg.x) * 1e-7, float(msg.y) * 1e-7, alt)
+                self.manual_mode_override = COPTER_MODE_GUIDED
                 self._publish_goto_enu(gx, gy, gz)
                 self._send_statustext(f'Guided Goto ENU=({gx:.1f}, {gy:.1f}, {gz:.1f})')
             self.mav.command_ack_send(cmd_id, mavutil.mavlink.MAV_RESULT_ACCEPTED)
@@ -669,6 +689,7 @@ class SimMavlinkGcsBridge(Node):
                 gx, gy, gz = self.gps_to_enu(float(msg.lat_int) * 1e-7, float(msg.lon_int) * 1e-7, alt)
 
             if not pos_xy_ignored or not pos_z_ignored:
+                self.manual_mode_override = COPTER_MODE_GUIDED
                 self._publish_goto_enu(gx, gy, gz)
                 self._send_statustext(f'Guided Fly-To ENU=({gx:.1f}, {gy:.1f}, {gz:.1f})')
 
@@ -733,10 +754,11 @@ class SimMavlinkGcsBridge(Node):
                 pname = str(raw_id).rstrip('\x00')
             if pname in self._params:
                 pval = float(msg.param_value)
-                self._params[pname] = pval
-                self._send_param_index(self._param_names.index(pname))
-                self._forward_fc_param(pname, pval)
-                self._send_statustext(f'Param {pname}={pval:.4g}')
+                if math.isfinite(pval):
+                    self._params[pname] = pval
+                    self._send_param_index(self._param_names.index(pname))
+                    self._forward_fc_param(pname, pval)
+                    self._send_statustext(f'Param {pname}={pval:.4g}')
 
         elif mtype == 'MISSION_REQUEST_LIST':
             mtype_req = int(getattr(msg, 'mission_type', 0))
@@ -744,7 +766,11 @@ class SimMavlinkGcsBridge(Node):
             self.mav.mission_count_send(src_sys, src_comp, cnt, mtype_req)
 
         elif mtype in ('MISSION_REQUEST', 'MISSION_REQUEST_INT'):
-            self._send_mission_item(int(msg.seq), src_sys, src_comp)
+            mtype_req = int(getattr(msg, 'mission_type', 0))
+            if mtype_req != 0:
+                self.mav.mission_ack_send(src_sys, src_comp, mavutil.mavlink.MAV_MISSION_UNSUPPORTED, mtype_req)
+                return
+            self._send_mission_item(int(msg.seq), src_sys, src_comp, use_int=(mtype == 'MISSION_REQUEST_INT'))
 
         elif mtype == 'MISSION_CLEAR_ALL':
             mtype_req = int(getattr(msg, 'mission_type', 0))
@@ -795,10 +821,15 @@ class SimMavlinkGcsBridge(Node):
                     gx, gy, gz = self.enu_x, self.enu_y, alt
                 else:
                     gx, gy, gz = self.gps_to_enu(lat, lon, alt)
-                self._apply_copter_mode(COPTER_MODE_GUIDED)
+                self.manual_mode_override = COPTER_MODE_GUIDED
                 self._publish_goto_enu(gx, gy, gz)
                 self.mav.mission_ack_send(src_sys, src_comp, mavutil.mavlink.MAV_MISSION_ACCEPTED, 0)
                 self._send_statustext(f'Guided Fly-To ENU=({gx:.1f}, {gy:.1f}, {gz:.1f})')
+                return
+
+            mtype_req = int(getattr(msg, 'mission_type', 0))
+            if mtype_req != 0:
+                self.mav.mission_ack_send(src_sys, src_comp, mavutil.mavlink.MAV_MISSION_UNSUPPORTED, mtype_req)
                 return
 
             if self._upload_expected_count <= 0:
@@ -923,7 +954,8 @@ class SimMavlinkGcsBridge(Node):
                 t_us, 3, lat_i, lon_i, alt_mm,
                 100, 100, groundspeed_cms, hdg_cdeg, 14,
             )
-            self.mav.mission_current_send(self.wp_idx + 1 if self.fsm_state == 'PATROL' else 0)
+            wp_seq = min(self.wp_idx + 1, len(self.patrol_waypoints_enu)) if self.fsm_state == 'PATROL' else 0
+            self.mav.mission_current_send(wp_seq)
 
         # 2Hz: SYS_STATUS + BATTERY_STATUS + EKF_STATUS_REPORT + EXTENDED_SYS_STATE
         if self._tick % 10 == 0:

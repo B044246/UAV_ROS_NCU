@@ -155,6 +155,7 @@ class MissionPlanner(Node):
         self.was_moving = False
         self.patrol_mode = False
         self.rth_mode = False
+        self._pending_goto_after_takeoff = None
 
         # === 空間邊界設定 (Software Spatial Geofence Bounding Box) ===
         self.bound_x = [-init_fence_r, init_fence_r]  # X 軸安全邊界 (m)
@@ -438,6 +439,9 @@ class MissionPlanner(Node):
             self.integral_vx *= eff_retention
             self.integral_vy *= eff_retention
 
+        if new_state in (FlightState.STANDBY, FlightState.MANUAL, FlightState.PATROL, FlightState.RTH, FlightState.LANDING, FlightState.EMERGENCY):
+            self._pending_goto_after_takeoff = None
+
         if new_state in (FlightState.PATROL, FlightState.RTH):
             self.seg_start_x = self.current_x
             self.seg_start_y = self.current_y
@@ -554,6 +558,7 @@ class MissionPlanner(Node):
             arm_msg.data = True
             self.arm_pub.publish(arm_msg)
             self.transition_to(FlightState.TAKEOFF)
+            self._pending_goto_after_takeoff = (gx, gy, gz)
             self.get_logger().info(f"🚀 [GCS Takeoff] 觸發安全平滑起飛至目標高度 {gz:.2f}m")
             return
 
@@ -748,6 +753,14 @@ class MissionPlanner(Node):
             if abs(self.current_z - self.target_z) < 0.15 and abs(self.current_vz) < 0.25:
                 self.z_ref = self.target_z
                 self.transition_to(FlightState.HOVER)
+                if self._pending_goto_after_takeoff is not None:
+                    pgx, pgy, pgz = self._pending_goto_after_takeoff
+                    self._pending_goto_after_takeoff = None
+                    self.target_x = pgx
+                    self.target_y = pgy
+                    self.target_z = pgz
+                    if self.auto_yaw_lookahead and math.hypot(pgx - self.current_x, pgy - self.current_y) > 0.25:
+                        self.target_yaw = math.atan2(pgy - self.current_y, pgx - self.current_x)
         elif self.state == FlightState.LANDING:
             # 平滑垂直下降軌跡
             self.z_ref = max(0.0, self.z_ref - self.landing_descend_rate * self.dt)
