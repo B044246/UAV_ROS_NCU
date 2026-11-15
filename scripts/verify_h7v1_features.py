@@ -33,6 +33,7 @@ def test_ast():
     print("=== [Test 1] 驗證 Python AST 語法編譯 ===")
     files = [
         'src/ardupilot_drone_core/scripts/ardupilot_mavlink_bridge.py',
+        'src/ardupilot_drone_core/scripts/sim_mavlink_gcs_bridge.py',
         'src/drone_mission_planner/drone_mission_planner/telemetry_dashboard.py',
         'src/drone_description/launch/hardware_h7v1.launch.py',
         'src/drone_description/launch/sim.launch.py',
@@ -161,6 +162,12 @@ def test_bridge_topics_and_gcs_forward():
     assert "gcs_url_arg = DeclareLaunchArgument(" in launch_src, "Missing gcs_url_arg in launch file"
     assert "'enable_gcs_forward': LaunchConfiguration('enable_gcs_forward')" in launch_src, "Missing enable_gcs_forward in bridge params"
     assert "'gcs_url': LaunchConfiguration('gcs_url')" in launch_src, "Missing gcs_url in bridge params"
+
+    with open('src/drone_description/launch/sim.launch.py', 'r', encoding='utf-8') as f:
+        sim_launch_src = f.read()
+    assert "sim_mavlink_gcs_bridge.py" in sim_launch_src, "Missing sim_mavlink_gcs_bridge.py in sim.launch.py"
+    assert "'launch_gcs_bridge'" in sim_launch_src, "Missing launch_gcs_bridge arg in sim.launch.py"
+    assert "'gcs_url'" in sim_launch_src, "Missing gcs_url arg in sim.launch.py"
 
     print("  [PASS] IMU、姿態、馬達 PWM、GCS UDP 雙向透傳與 Launch 檔完整配置全部就緒")
 

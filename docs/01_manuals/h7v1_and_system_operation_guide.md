@@ -36,7 +36,7 @@
 | **空間里程計 (Odometry)** | ArduPilot EKF3 局部估測 (`LOCAL_POSITION_NED`) | Gazebo `gz-sim-odometry-publisher-system` | **`/odom`** | `nav_msgs/msg/Odometry`<br>World ENU 座標系位姿 + Body FLU 機體系速度 |
 | **馬達輸出數據 (Motors)** | M1~M4 輸出 PWM/DShot (`SERVO_OUTPUT_RAW`) | 底層控制器輸出 `/velocity_controller/commands` 轉 4 顆馬達升力 | **`/ardupilot/motor_outputs`**<br>**`/velocity_controller/commands`** | `std_msgs/msg/Float64MultiArray`<br>實機輸出 4 軸馬達 PWM 微秒值 (1000~2000µs) 與油門百分比 |
 | **穿越機鏡頭 (Camera)** | 類比 FPV / 數位圖傳 (走 5.8GHz 圖傳天線)<br>或機載電腦 USB/CSI 相機 | Gazebo 前視 15° 俯仰 FPV 相機外掛 | **`/camera/image_raw`** | `sensor_msgs/msg/Image`<br>640x480 @ 30fps 彩色畫面，可用 `rqt_image_view` 即時預覽 |
-| **地面站 (GCS)** | 1. 終端機 HUD (`telemetry_dashboard`)<br>2. 官方 Mission Planner / QGC (UDP:14550) | 終端機 HUD (`telemetry_dashboard`) | **`/ardupilot/status`**<br>UDP 14550 透傳通道 | 即時 ASCII 人工水平儀、高度速度、電壓狀態、解鎖狀態、馬達長條圖 |
+| **地面站 (GCS)** | 1. 終端機 HUD (`telemetry_dashboard`)<br>2. 官方 Mission Planner / QGC (UDP:14550) | 1. 終端機 HUD (`telemetry_dashboard`)<br>2. 官方 Mission Planner / QGC (UDP:14550 via `sim_mavlink_gcs_bridge`) | **`/ardupilot/status`**<br>UDP 14550 雙向通道 | 即時人工水平儀、高度速度、地圖航線 (`PLAN`)、`Fly To Here`、PID 調參與馬達長條圖 |
 
 ---
 
