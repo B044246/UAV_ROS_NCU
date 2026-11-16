@@ -33,6 +33,7 @@ docs/
 | 🛠️ **[xiangda_h7v1_handbook.md](./01_manuals/xiangda_h7v1_handbook.md)** | **【翔大 H7V1 專屬實機手冊】** 台灣翔大模型 `SDMODEL H7V1` (`SDMODELH7V1`) 官方硬體規格（單 BMI270、BMP280、128MB W25Nxx Flash）、`SERIAL0~7` 完整腳位表、`BATT_*` 電壓電流設定、**180mm 試驗機 (132g 空重/13cm 邊長/18cm 軸距/3.8cm 槳) 物理規格**、Type-C 單板驗證 SOP 與周邊擴充指南。 | **主力實機飛控 (H7V1)** 裸板測試、硬體接線、實機飛行 |
 | 📐 **[inventor_cad_inspection_guide.md](./01_manuals/inventor_cad_inspection_guide.md)** | **【Autodesk Inventor CAD 檢查與實體對接操作手冊】** 手把手教導如何在 Autodesk Inventor 2020~2026+ 中開啟 `cad_models/` 之 180mm 試驗機 CAD 模型：STEP 實體多本體組合件 (`.step`)、OBJ+MTL 材質模型 (`.obj`)、STL 製造切片網格 (`.stl`) 與 Windows 即時預覽 (`.glb`)。含馬達軸距、旋翼防撞餘裕淨距 (29.5mm)、2D 工程圖 (`.idw`) 匯出與 FEA 應力模擬 SOP。 | **CAD/結構工程必讀**、機身尺寸複核、Inventor 操作、3D 列印配件二次開發 |
 | 🔌 **[arklab_hj743_handbook.md](./01_manuals/arklab_hj743_handbook.md)** | **【備用飛控與代碼整改指南】** 台灣方舟科技 ArkLab HJ743 (STM32H743) 完整引腳定義、TELEM1 接線規範、MAVLink 參數檔使用說明，以及 4 個手把手代碼整改實戰。 | 備用飛控參考、自主修改 C++/Python 代碼 |
+| 🧰 **[uav_hardware_component_selection_guide.md](./01_manuals/uav_hardware_component_selection_guide.md)** | **【無人機全零部件選型、配電與動力匹配精通手冊】** 從零基礎到精熟無人機組裝：電氣與訊號拓撲（強電/弱電隔離）、飛控晶片架構（F4/F7/H743、BMI270/ICM42688）、4-in-1 電調與 DShot300/600 雙向轉速回傳、無刷馬達定子尺寸與 KV 物理意義、螺旋槳螺距氣動計算、LiPo S數與 C 數放電校核、推重比 (TWR) 五部曲閉環計算、專案 180mm / 5 吋 FPV / 450mm ROS 機型清單、以及防煙阻斷器與防炸機安全 SOP。 | **零基礎硬體自組必讀**、動力計算、全零組件選型、防炸機避坑指南 |
 
 ---
 
@@ -45,6 +46,7 @@ docs/
 | ⚡ **[quick_study_cheatsheet.md](./02_meeting_and_qa/quick_study_cheatsheet.md)** | **【10 分鐘考前/答辯速查表】** 精簡提煉控制器數學公式、關鍵參數表格與一問一答速查，去除繁瑣文字，直擊核心重點。 | 上台前 10 分鐘快速複習、考前重點衝刺 |
 | 📚 **[ardupilot_control_references.md](./02_meeting_and_qa/ardupilot_control_references.md)** | **【底層飛控權威資料來源與文獻手冊】** 嚴謹收錄 ArduPilot 官方開源原始碼路徑、官方開發者手冊、Leonard Hall 研討會影音、AIAA 同行評審學術論文，以及與本專案 C++ 代碼之百分之百精確映射。 | 撰寫專題論文、技術報告、答辯溯源引證 |
 | 🔰 **[control_principles_and_beginner_guide.md](./02_meeting_and_qa/control_principles_and_beginner_guide.md)** | **【底層飛控設計哲學與小白操作指南】** 用生活比喻（騎機車、開車煞車、平衡木）解密為何不用一行線性 PID，橫向深度對比 LQR、反步法、滑模與 MPC 的工程取捨，提供端到端 Mermaid 數據流向與 Gazebo/實機小白手把手飛行 SOP。 | 零基礎入門、理解演算法痛點與取捨、照著步驟手動實飛 |
+| 📊 **[visual_control_intuition_guide.md](./02_meeting_and_qa/visual_control_intuition_guide.md)** | **【直角坐標圖解、變數數據流與感測器反應指南】** 以 Mermaid 直角坐標曲線 (`sqrt_controller`、PID 風擾時間響應)、180mm H7V1 一秒鐘真實數值全鏈路接力（`m → m/s → m/s² → rad → rad/s → N → PWM/RPM`）、五大感測器腦中劇本與視覺化練習取代死算數學題。 | **看不懂純公式時必讀**、建立感測器-公式-馬達直覺反應 |
 
 ---
 
