@@ -25,3 +25,15 @@ dist/
 Thumbs.db
 __pycache__/
 *.pyc
+
+# Autodesk Inventor CAD Artifacts & Backup Versions
+**/OldVersions/
+OldVersions/
+*.ipt.bak
+*.iam.bak
+*.idw.bak
+*.dwg.bak
+*.ipj.bak
+*.lck
+*.lock
+*_temp/

@@ -4,6 +4,7 @@
 > **適用地面站**：**ArduPilot Mission Planner**（Windows 官方地面站軟體，亦相容 QGroundControl）  
 > **模擬引擎**：ROS 2 Jazzy + Gazebo Harmonic (`sim.launch.py`) / Mission Planner 內建 SITL  
 > **目標實機飛控**：台灣翔大模型 **`SDMODEL H7V1`**（`SDMODELH7V1` / STM32H743 @ 480MHz）  
+> **ROS 2 基礎與節點架構對照**：[`ros2_foundations_and_project_architecture.md`](./ros2_foundations_and_project_architecture.md)（含全部 Topic / Built-in Parameter Service / Launch 架構圖）  
 > **對應核心程式**：
 > - Gazebo ↔ Mission Planner 橋接器：[`src/ardupilot_drone_core/scripts/sim_mavlink_gcs_bridge.py`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/scripts/sim_mavlink_gcs_bridge.py)
 > - 實機 H7V1 ↔ Mission Planner / ROS 2 橋接器：[`src/ardupilot_drone_core/scripts/ardupilot_mavlink_bridge.py`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/scripts/ardupilot_mavlink_bridge.py)
@@ -80,9 +81,13 @@ flowchart LR
    source /opt/ros/jazzy/setup.bash
    cd /mnt/d/uav_ros_ncu   # 若在 Dev Container 內則為 /workspace
 
-   # 編譯最新套件 (首次或更新程式後執行，或使用 install/setup.bash)
-   colcon build --packages-select ardupilot_drone_core drone_mission_planner drone_description
-   source install/setup.bash
+   # 編譯最新套件 (推薦使用隔離編譯路徑 ~/.uav_ros_install 避免 WSL2 NTFS I/O 與陳舊 install/ 衝突)
+   colcon --log-base ~/.uav_ros_log build \
+     --build-base ~/.uav_ros_build \
+     --install-base ~/.uav_ros_install \
+     --packages-select ardupilot_drone_core drone_mission_planner drone_description
+   source ~/.uav_ros_install/setup.bash
+   # (注意：請勿在同一終端機混用 ~/.uav_ros_install 與專案內 install/setup.bash，詳見 ROS 2 基礎全書 Module 1.2)
 
    # 啟動 Gazebo 模擬（預設 launch_gcs_bridge:=true，自動開啟 UDP 14550 橋接）
    ros2 launch drone_description sim.launch.py launch_dashboard:=true
@@ -240,8 +245,8 @@ flowchart LR
    - 檢查 Windows 防火牆是否封鎖了 Mission Planner 接收 UDP 14550 封包（首次開啟 Mission Planner 建議勾選允許「私人」與「公用」網路）。
    - 若使用 WSL2 NAT 模式，請在 Windows `ipconfig` 查詢 `vEthernet (WSL)` IP，啟動時加上 `gcs_url:=<該IP>:14550`。
 2. **Mission Planner 顯示 `Getting Params...` 卡住或無地圖？**
-   - 確認您使用的是最新版本程式並已重新 `colcon build` 與 `source install/setup.bash`，確保執行的是新版 `sim_mavlink_gcs_bridge.py`（含 `AUTOPILOT_VERSION` 與 `PARAM_VALUE` 回覆）。
+   - 確認您使用的是最新版本程式並已重新 `colcon build` 與 `source ~/.uav_ros_install/setup.bash`（或對應編譯目錄的 `setup.bash`），確保執行的是新版 `sim_mavlink_gcs_bridge.py`（含 `AUTOPILOT_VERSION` 與 `PARAM_VALUE` 回覆）。
 3. **在 Mission Planner 地圖點 `Fly To Here`，為什麼無人機只飛到距離原點 3.7m 處就停住？**
-   - 這是本專案 `mission_planner.py` 內建的 **軟體安全空間圍欄**（預設 `X, Y ∈ [-4.0, +4.0] m`、`Z ∈ [0.35, 6.0] m`）與 `0.3m` 邊界緩衝保護，防止模擬機或室內測試機飛太遠。若需更大範圍，可於 `mission_planner.py` 調整 `bound_x` / `bound_y` / `bound_z`。
+   - 這是本專案 `mission_planner.py` 內建的 **軟體安全空間圍欄**（預設 `fence_radius = 4.0 m` $\rightarrow$ `X, Y ∈ [-4.0, +4.0] m`、`fence_alt_max = 6.0 m` $\rightarrow$ `Z ∈ [0.35, 6.0] m`）與 `0.3m` 邊界緩衝保護，防止模擬機或室內測試機飛太遠。`fence_radius` 與 `fence_alt_max` 已升級為 **動態 ROS 2 參數**（[`mission_planner.py#L61-L62,L259-L265`](file:///D:/uav_ros_ncu/src/drone_mission_planner/drone_mission_planner/mission_planner.py#L61-L62)），可直接使用 `ros2 param set /mission_planner fence_radius 8.0` 或於 Mission Planner 修改 `FENCE_RADIUS` / `FENCE_ALT_MAX` 即時生效，無需改碼！
 4. **同時接了實體 H7V1 USB 線，為什麼 Mission Planner 用 COM 埠連不上？**
    - 若已透過 `usbipd attach --wsl` 將 USB 透傳給 WSL2，Windows 端的 COM 埠就會消失。此時請**不要在 Mission Planner 選 COM 埠**，直接啟動 `hardware_h7v1.launch.py` 並讓 Mission Planner 連 **`UDP 14550`** 即可！

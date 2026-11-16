@@ -75,3 +75,14 @@ wsl --status
    processors=6   # 限制 WSL 最大使用 6 個核心
    swap=4GB
    ```
+
+---
+
+## 🔗 四、 ROS 2 執行期環境與通訊排錯交叉索引
+
+若 Docker 與 X11 視窗皆已正常啟動，但遇到以下 ROS 2 執行期問題，請直接參閱 **[`ros2_foundations_and_project_architecture.md`](../01_manuals/ros2_foundations_and_project_architecture.md)** 對應章節：
+
+- **修改程式卻跑出舊版行為（陳舊 `install/setup.bash` vs `~/.uav_ros_install/` 雙重 Overlay 陷阱）** $\rightarrow$ [Module 1.2](../01_manuals/ros2_foundations_and_project_architecture.md#12-underlay-與-overlay-機制以及--雙重-overlay-陷阱)
+- **`ros2 topic list` 看得到話題卻 `echo` 不出資料（`SensorDataQoS` / `BEST_EFFORT` 不相容）或多人同網段互相干擾 (`ROS_DOMAIN_ID`)** $\rightarrow$ [Module 4](../01_manuals/ros2_foundations_and_project_architecture.md#module-4qos-quality-of-service-與-dds-探索-ros_domain_id)
+- **Dev Container 內執行 `hardware_h7v1.launch.py launch_teleop:=true` 找不到 `xterm`** $\rightarrow$ [Module 5.2](../01_manuals/ros2_foundations_and_project_architecture.md#52-launch-實碼關鍵提醒3-個真實專案細節)
+- **ROS 2 CLI 實戰指令（`node info`、`topic info -v`、`param set`、`doctor`）與已知程式碼提醒** $\rightarrow$ [Module 7](../01_manuals/ros2_foundations_and_project_architecture.md#module-7實戰-ros-2-cli-除錯手冊與已知程式碼提醒)

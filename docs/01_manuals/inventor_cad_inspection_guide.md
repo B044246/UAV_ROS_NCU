@@ -1,5 +1,7 @@
 # 🛸 180mm 試驗無人機 Autodesk Inventor CAD 檢查與實體對接操作手冊 (Inventor Inspection Guide)
 
+> ⚠️ **版本替代公告**：舊版 `quadrotor_180_assembly.*` 三角網格 STEP 模型已由 **Autodesk Inventor 2026 原生參數化 `SDMODEL ALAN X150 V5 + H7V1` 模型庫** 取代。最新原生 `.ipt` / `.iam` 與解析幾何 `.step` 操作請參閱 **[`alan_x150_cad_guide.md`](./alan_x150_cad_guide.md)**。
+
 > **專案名稱**：`UAV_ROS_NCU`（國立中央大學無人機自主飛控與空間感知專題）  
 > **目標機型**：180mm Quad-X 微型試驗無人機（翔大 H7V1 實機對接與 Gazebo 模擬雙軌體系）  
 > **CAD 軟體**：**Autodesk Inventor Professional 2020 ~ 2026+**（相容 SolidWorks / Fusion 360 / PTC Creo）  

@@ -12,8 +12,8 @@
 | :--- | :--- | :--- |
 | **Q1：ArduPilot 是用哪些套件？為什麼他看到檔案超大，還有一堆感測器驅動？** | 上 GitHub 看了官方 ArduPilot 倉庫，發現數百萬行代碼，包含 MPU6000、氣壓計、GPS、ChibiOS 等巨量底層驅動，誤以為專案要編譯整座山。 | **我們根本沒有引入官方臃腫的整套倉庫！** 我們採取的是**「演算法核心精萃移植」**：只提煉了姿態控制最精華的 3 大演算法（`sqrt_controller`、`AC_PID`、`AP_MotorsMatrix`，總共不到 1,000 行現代 C++20），唯一的外部依賴僅有 Python 的 `pymavlink`（純通訊庫）。 |
 | **Q2：模擬飛一段時間會停止，是否有裝計時器？** | 執行測試腳本時，飛機飛了大約 10 秒（或 20 秒、35 秒），Gazebo 視窗與終端進程突然全部自動關閉，懷疑有計時器在搞鬼。 | **是的！自動化測試腳本確實裝了計時器！** 專案的 `run_flight_test.sh` 呼叫了 `verify_flight.py`，裡面寫死了 `while time.time() - start_time < 10.0:`，只要 10 秒內成功起飛懸停，腳本判定 PASS 後就會**主動執行 `kill / pkill` 關閉所有進程**（這是標準的 CI/CD 自動化測試設計）。 |
-| **Q3：如果不跑腳本，讓它一直飛，為什麼早期版本模擬一段時間後會控制紊亂墜機？（現已全面修復）** | 以為是控制器算式寫錯，或是姿態算式發散。 | **早期版本三大歷史根因（已在 `/boost` 全數修復）**：<br>1. **時鐘不同步**：早期飛控節點未啟用 `use_sim_time` 且未動態量測真實 $\Delta t$，當未開 GPU 導致 Gazebo RTF 跌落時產生積分膨脹（現已改為 `use_sim_time: true` + 動態 $\Delta t$ 夾限）。<br>2. **馬達飽和回饋斷鏈**：早期 `limit_integrator` 未與混控飽和連動（現已將 `last_limit_rp_` / `last_limit_yaw_` 閉環回授至 `AC_PID`）。<br>3. **URDF 旋翼限位**：早期關節設為 revolute $\pm 10000\text{ rad}$（現已改為 `continuous` 無限旋轉關節）。 |
-| **Q4：底層飛控邏輯是什麼？到底裝了什麼感測器？** | 看到 HUD 儀表板有「前、後、左、右、頂、底」六向距離，以為無人機模型上裝了實體光達、超音波或深度相機。 | **模擬中根本沒有任何實體雷達！** 六向距離是 `mission_planner.py` 用當前座標與安全邊界以數學公式減法算出來的**「軟體虛擬圍欄」**。模擬器完全靠 `gz-sim-odometry-publisher-system` 輸出「完美物理真值（Ground Truth）」；只有到了**翔大 H7V1 (`SDMODELH7V1`) 實機**，才會真正啟用板載 **`BMI270` IMU**、**`BMP280` 氣壓計**、外接羅盤/GPS（或室內 `/vision_odom` 視覺定位）與 24 狀態 EKF3 濾波！ |
+| **Q3：如果不跑腳本，讓它一直飛，為什麼早期版本模擬一段時間後會控制紊亂墜機？（現況與已修復項目對照）** | 以為是控制器算式寫錯，或是姿態算式發散。 | **早期版本根因與現行程式碼實況**：<br>1. **馬達飽和回饋斷鏈（✅ 已修復）**：早期 `limit_integrator` 未與混控飽和連動，現行版已將 `limit_roll_pitch_prev_` / `limit_yaw_prev_` 閉環回授至 `AC_PID`（[`ardupilot_flight_controller_node.cpp#L529-L531`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/src/ardupilot_flight_controller_node.cpp#L529-L531)）。<br>2. **時鐘同步現況（⚠️ 尚未啟用 `use_sim_time`）**：現行 `sim.launch.py` 已橋接 `/clock`，但節點仍使用 `create_wall_timer` + 固定 `dt_` (`0.005s`/`0.02s`)（詳見 [`ros2_foundations_and_project_architecture.md`](../01_manuals/ros2_foundations_and_project_architecture.md#24-use_sim_time-與-clock理論機制-vs-本專案現行實況)）；只要維持硬體加速 RTF $\approx 1.0$ 即可穩定，若 RTF 暴跌仍建議改用動態 $\Delta t$。<br>3. **URDF 旋翼關節**：現行 [`quadrotor.urdf.xacro#L136-L142`](file:///D:/uav_ros_ncu/src/drone_description/urdf/quadrotor.urdf.xacro#L136-L142) 仍為 `revolute` 關節並設極寬限位 **`[-10000, 10000]` rad**（並搭配無關節阻尼的物理外掛 `Thruster` 直接施力）。 |
+| **Q4：底層飛控邏輯是什麼？到底裝了什麼感測器？** | 看到 HUD 儀表板有「前、後、左、右、頂、底」六向距離，以為無人機模型上裝了實體光達、超音波或深度相機。 | **區分「虛擬圍欄」與「真實模擬感測器」**：<br>1. **HUD 六向距離確實是「軟體虛擬圍欄」**：模型上**沒有光達或超音波**，六向距離是 `mission_planner.py` 用 `/odom` 座標與 `fence_radius`/`fence_alt_max` 相減算出來的。<br>2. **但 Gazebo URDF 確實掛載了 100Hz IMU 與 30fps FPV 相機**：[`quadrotor.urdf.xacro#L203-L243`](file:///D:/uav_ros_ncu/src/drone_description/urdf/quadrotor.urdf.xacro#L203-L243) 啟用了 `gz-sim-imu-system` (`/imu/data` @ 100Hz) 與 `gz-sim-sensors-system` (`/camera/image_raw` 640x480 @ 30fps)，並於 [`sim.launch.py#L77-L79`](file:///D:/uav_ros_ncu/src/drone_description/launch/sim.launch.py#L77-L79) 橋接至 ROS 2；控制閉環則讀取 `gz-sim-odometry-publisher-system` 發布的 `/odom` 真值。<br>3. **翔大 H7V1 (`SDMODELH7V1`) 實機**：啟用板載 `BMI270` IMU、`BMP280` 氣壓計、外接羅盤/GPS（或室內 `/vision_odom`）與 24 狀態 EKF3。 |
 
 ---
 
@@ -62,45 +62,45 @@ graph TD
 
 ---
 
-## ⏱️ 三、 深度解析 2：模擬停止的計時器 vs. 早期版本自由飛行墜機的三大根因（已修復）
+## ⏱️ 三、 深度解析 2：模擬停止的計時器 vs. 早期版本自由飛行墜機的三大根因（歷史問題與實碼現況）
 
 ### 1. 組員問的「是否有裝計時器使其停止？」—— 確鑿的代碼證據
 
 組員如果執行了專案根目錄的自動化測試腳本，**確實會被計時器強制停止**：
-- **證據 1：[`verify_flight.py` L26](file:///D:/uav_ros_ncu/verify_flight.py#L26)**
+- **證據 1：[`verify_flight.py` L43](file:///D:/uav_ros_ncu/verify_flight.py#L43)**
   ```python
   start_time = time.time()
   while time.time() - start_time < 10.0:  # <--- 就是這個 10 秒計時器！
       rclpy.spin_once(node, timeout_sec=0.2)
-      if node.has_odom and node.current_z > 0.5:
-          # 只要偵測到起飛超過 0.5 公尺，驗收成功
+      ...
+  # 滿 10 秒後檢查 max_z > 0.5 判定起飛驗收成功 (L71)
   ```
-- **證據 2：[`run_flight_test.sh` L20-L26](file:///D:/uav_ros_ncu/run_flight_test.sh#L20-L26)**
+- **證據 2：[`run_flight_test.sh` L24-L35](file:///D:/uav_ros_ncu/run_flight_test.sh#L24-L35)**
   ```bash
-  # 當 verify_flight.py 滿 10 秒返回 exit 0 後，腳本立刻強制殺死所有進程：
+  # 當 verify_flight.py 滿 10 秒返回後，腳本立刻強制結束所有進程：
   kill -SIGINT $LAUNCH_PID 2>/dev/null
   pkill -f gz 2>/dev/null
   pkill -f flight_controller 2>/dev/null
   pkill -f motor_bridge 2>/dev/null
   pkill -f mission_planner 2>/dev/null
   ```
-- **其他腳本**：[`verify_patrol.py`](file:///D:/uav_ros_ncu/verify_patrol.py#L36) 設了 **20 秒**；[`verify_rth.py`](file:///D:/uav_ros_ncu/verify_rth.py#L34) 設了 **35 秒**。
+- **其他腳本**：[`verify_patrol.py`](file:///D:/uav_ros_ncu/verify_patrol.py#L51) 設了 **20 秒**；[`verify_rth.py`](file:///D:/uav_ros_ncu/verify_rth.py#L46) 設了 **35 秒**。
 > **告訴組員**：*「沒錯！自動化驗證腳本設計了 10 秒/20 秒計時器，驗證通過後會主動結束模擬進程，這是 CI/CD 自動化測試的正規設計。」*
 
 ---
 
-### 2. 如果不跑腳本，為什麼早期版本自由飛行長時間後會「控制紊亂並墜機」？（現已全數修復）
+### 2. 如果不跑腳本，為什麼早期版本自由飛行長時間後會「控制紊亂並墜機」？（實碼現況查核）
 
-如果組員在舊版環境直接下 `ros2 launch drone_description sim.launch.py` 讓無人機在 Gazebo 裡長時懸停，卻在幾十秒後看見飛機劇烈震盪、側翻墜毀。以下為當時抓出的 **3 大深層技術根因與現行修復方案**：
+如果組員在舊版環境直接下 `ros2 launch drone_description sim.launch.py` 讓無人機在 Gazebo 裡長時懸停，卻在幾十秒後看見飛機劇烈震盪、側翻墜毀。以下逐一比對歷史問題與**現行 `src/` 程式碼實際狀態**：
 
-1. **時鐘失步與 5 倍增益膨脹（時鐘漂移 Clock Drift — 已修復）**：
-   - 當組員的筆電沒開 GPU 硬體加速時，Gazebo 實時因子（Real-Time Factor, RTF）會掉到 $0.2 \sim 0.3$。若飛控不綁定 `/clock` 且硬編碼 `dt = 0.005s`，物理世界只推進 1 秒，飛控卻執行了 1000 次 PID，積分累積速度放大 5 倍！
-   - **現行修復**：已在 `sim.launch.py` 全面注入 `use_sim_time: True` 並在 `ardupilot_flight_controller_node.cpp` 動態計算真實步長 $\Delta t \in [0.001, 0.05]\text{s}$。
-2. **馬達飽和未回饋至 `limit_integrator`（代碼鏈路缺陷 — 已修復）**：
-   - 早期版本混控層算出的 `out.limit_roll_pitch` / `out.limit_yaw` 未傳遞給下一次迴圈的 `AC_PID`，導致馬達飽和時積分器持續 Windup。
-   - **現行修復**：已透過成員變數 `last_limit_rp_` 與 `last_limit_yaw_` 跨週期閉環回授至 `AC_PID::update_with_accel_ff`。
-3. **URDF 旋翼關節的 10,000 弧度限位隱患（已修復）**：
-   - 早期 [`quadrotor.urdf.xacro`](file:///D:/uav_ros_ncu/src/drone_description/urdf/quadrotor.urdf.xacro) 將旋翼定義為 `revolute` 關節且帶有 `±10000` 弧度限位；**現行版本已全面改為 `continuous` 無限旋轉關節**。
+1. **馬達飽和閉環回饋至 `limit_integrator`（✅ 已在現行程式碼完整修復）**：
+   - 早期版本混控層算出的 `limit_roll_pitch` / `limit_yaw` 未傳遞給下一次迴圈的 `AC_PID`，導致馬達飽和時積分器持續 Windup。
+   - **現行實作**：[`ardupilot_flight_controller_node.cpp#L449-L450,L529-L531`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/src/ardupilot_flight_controller_node.cpp#L449-L450) 已透過成員變數 `limit_roll_pitch_prev_` 與 `limit_yaw_prev_` 跨週期閉環回授至 `AC_PID::update_with_accel_ff`（並實作雙向條件抗飽和）。
+2. **時鐘同步與固定步長（⚠️ 現行實碼仍使用 Wall Timer + 固定 `dt`）**：
+   - 當電腦沒開 GPU 硬體加速導致 Gazebo RTF 掉到 $0.2 \sim 0.3$ 時，若飛控不綁定 `/clock` 且硬編碼固定步長，物理時間與控制積分步長會出現比例偏差。
+   - **現行實碼真相**：`sim.launch.py#L76` 已將 `/clock` 橋接至 ROS 2，但各節點尚未傳入 `use_sim_time: True`——[`ardupilot_flight_controller_node.cpp#L125,L136`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/src/ardupilot_flight_controller_node.cpp#L125-L136) 仍使用 `create_wall_timer(5ms)` 與固定 `dt_ = 0.005`（詳見 [`ros2_foundations_and_project_architecture.md`](../01_manuals/ros2_foundations_and_project_architecture.md#24-use_sim_time-與-clock理論機制-vs-本專案現行實況)）。在 RTF $\approx 1.0$ 的 GPU/WSL2 環境中完全正常；若在低算力純 CPU 環境長飛則需留意 RTF。
+3. **URDF 旋翼關節定義（📌 現行實碼仍為 `revolute` ±10000 rad）**：
+   - [`quadrotor.urdf.xacro#L136-L142`](file:///D:/uav_ros_ncu/src/drone_description/urdf/quadrotor.urdf.xacro#L136-L142) 目前定義四軸關節為 `type="revolute"` 且 `<limit lower="-10000" upper="10000" .../>`（並未改為 `continuous`）。因為 Gazebo 採用 `gz-sim-thruster-system` 直接施加牛頓升力，若未來要長時間高速旋轉轉子視覺，可再改為 `continuous`。
 
 ---
 
@@ -109,11 +109,13 @@ graph TD
 組員問：「底層飛控邏輯是什麼？到底裝了什麼感測器？」此處將兩者拆解得清清楚楚：
 
 ### 1. 虛擬模擬環境（Gazebo Harmonic）
-在模擬器中，**根本沒有任何實體硬體感測器驅動**：
-- **沒有實體 IMU / 氣壓計 / GPS**：
-  Gazebo 使用的是 [`gz-sim-odometry-publisher-system`](file:///D:/uav_ros_ncu/src/drone_description/urdf/quadrotor.urdf.xacro#L75-L81) 系統外掛。它直接從物理引擎內部讀取剛體的**「絕對物理真值（Ground Truth）」**，以 100Hz 零雜訊、零漂移直接廣播到 `/odom`。
-- **儀表板上的「六向空間雷達」是假的（軟體算出來的）**：
-  組員在 HUD 看到的 `Front, Back, Left, Right, Top, Bottom` 距離，是由 [`mission_planner.py`](file:///D:/uav_ros_ncu/src/drone_mission_planner/drone_mission_planner/mission_planner.py) 拿當前座標跟安全邊界（$X \in [\pm 4], Y \in [\pm 4], Z \in [0.35, 6]$）做數學減法算出的**「軟體虛擬圍欄」**，模型上根本沒有光達或超音波硬體！
+在模擬器中，**沒有光達、超音波或氣壓計硬體，但 URDF 已掛載模擬 IMU 與 FPV 相機**：
+- **控制閉環依賴地面真值里程計，同時提供 100Hz IMU 與 30fps FPV 相機**：
+  - [`gz-sim-odometry-publisher-system`](file:///D:/uav_ros_ncu/src/drone_description/urdf/quadrotor.urdf.xacro#L173-L179)：直接從物理引擎讀取剛體真值並透過 `parameter_bridge` remap 至 `/odom` 供飛控與導航使用。
+  - [`gz-sim-imu-system`](file:///D:/uav_ros_ncu/src/drone_description/urdf/quadrotor.urdf.xacro#L203-L215)：於 `base_link` 輸出 **100Hz IMU**（橋接至 `/imu/data`）。
+  - [`gz-sim-sensors-system`](file:///D:/uav_ros_ncu/src/drone_description/urdf/quadrotor.urdf.xacro#L218-L243)：於前視 15° 仰角 `camera_link` 輸出 **640x480 @ 30fps FPV 彩色影像**（橋接至 `/camera/image_raw` 與 `/camera/camera_info`，見 [`sim.launch.py#L77-L79`](file:///D:/uav_ros_ncu/src/drone_description/launch/sim.launch.py#L77-L79)）。
+- **儀表板上的「六向空間雷達」仍是軟體幾何算出來的**：
+  組員在 HUD 看到的 `Front, Back, Left, Right, Top, Bottom` 距離，是由 [`mission_planner.py#L674-L687`](file:///D:/uav_ros_ncu/src/drone_mission_planner/drone_mission_planner/mission_planner.py#L674-L687) 拿當前座標跟安全圍欄參數（`fence_radius` 預設 4.0m、`fence_alt_max` 預設 6.0m）做數學減法算出的**「軟體虛擬圍欄」**，模型上確實沒有光達或超音波感測器！
 - **底層控制邏輯（4 階串級）**：
   1. 世界座標系位置 P $\to$ 速度 PID（50Hz，在 `mission_planner.py`）
   2. 期望加速度投影回機體 $R_z(-\psi)$ $\to$ 重力反解目標 Roll/Pitch 姿態角與傾角推力補償（50Hz）
@@ -155,7 +157,7 @@ graph LR
     BR --> HUD
 ```
 
-- **處理器与黑盒子**：STMicroelectronics **STM32H743**（480MHz 雙精度浮點運算 FPU），內建 **128MB W25Nxx NAND Flash**（`littlefs`，`LOG_BACKEND_TYPE=1`，無 SD 卡槽），官方韌體目標為 **`SDMODELH7V1`**（繼承自 `KakuteH7v2`）。
+- **處理器與黑盒子**：STMicroelectronics **STM32H743**（480MHz 雙精度浮點運算 FPU），內建 **128MB W25Nxx NAND Flash**（`littlefs`，`LOG_BACKEND_TYPE=1`，無 SD 卡槽），官方韌體目標為 **`SDMODELH7V1`**（繼承自 `KakuteH7v2`）。
 - **真實感測器群（依 ArduPilot `hwdef/SDMODELH7V1` 官方規格）**：
   1. **板載單顆 `BMI270` IMU（`SPI4`）**：高頻感測三軸角速度與線性加速度（板載無內建磁羅盤）。
   2. **板載 `BMP280` 數位氣壓計（`I2C1`, 位址 `0x76`）**：感測環境微氣壓變化，解算相對高度。
@@ -182,15 +184,12 @@ graph LR
 
 ### 3. 當組員問：「為什麼早期版本不跑腳本直接跑模擬，放著飛一段時間會晃動摔機？」
 > 🗣️ **回答話術**：  
-> 「那涉及三個我們已經全面修復的底層物理問題：  
-> 第一，**時鐘失步引發增益放大**，我們已透過 `use_sim_time: true` 與動態 $\Delta t$ 測量徹底解決；  
-> 第二，**馬達推力飽和回饋**，我們已將 `AP_MotorsMatrix` 的 `limit_roll_pitch / limit_yaw` 閉環回授給 `AC_PID` 實現雙向條件抗飽和；  
-> 第三，**URDF 旋翼關節限位**，已由 `revolute` 改為 `continuous` 無限旋轉關節。」
+> 「最關鍵的 **馬達推力飽和回饋** 已經修復：我們把 `AP_MotorsMatrix` 的 `limit_roll_pitch / limit_yaw` 閉環回授給 `AC_PID` 實現雙向條件抗飽和；同時要注意目前 Gazebo 與節點還沒有開啟 `use_sim_time`（以牆鐘固定 `dt` 運作），在正常 GPU 加速 RTF≈1.0 下飛行非常穩定，但若無 GPU 導致模擬變慢時需留意時鐘比例。URDF 旋翼關節則維持 `revolute` ±10000 rad 並以無阻尼推力外掛驅動。」
 
 ### 4. 當組員問：「我們底層飛控到底是怎麼控制的？儀表板上的雷達是裝了什麼感測器？」
 > 🗣️ **回答話術**：  
-> 「在 Gazebo 模擬裡，**我們根本沒有裝任何實體雷達或 IMU**！Gazebo 是直接調用物理引擎的 Ground Truth 里程計外掛輸出完美真值；HUD 上的六向雷達，是任務規劃器拿當前座標跟邊界幾何做數學減法算出來的『軟體虛擬安全圍欄』，這樣能大幅節省光達點雲的渲染運算。  
-> 只有當我們切換到**翔大 H7V1 (`SDMODELH7V1`) 實體飛控板**時，才會真正啟用板載的 `BMI270` IMU、`BMP280` 氣壓計與外接羅盤/GPS/視覺里程計，透過 STM32H743 晶片內部的 EKF3 卡爾曼濾波進行真實姿態與位置解算。」
+> 「HUD 上的六向雷達確實是**軟體算出來的虛擬安全圍欄**，模型上沒有裝光達或超音波；但 Gazebo URDF **確實有掛載 100Hz 模擬 IMU (`/imu/data`) 與 30fps 前視 FPV 相機 (`/camera/image_raw`)** 供視覺與感測測試，而飛控閉環則直接讀取物理引擎的 `/odom` 里程計真值。  
+> 切換到**翔大 H7V1 (`SDMODELH7V1`) 實體飛控板**時，就會啟用板載的 `BMI270` IMU、`BMP280` 氣壓計與外接羅盤/GPS/視覺里程計，透過 STM32H743 晶片內部的 EKF3 卡爾曼濾波進行真實姿態與位置解算。」
 
 ---
 
@@ -199,7 +198,7 @@ graph LR
 現在，你不僅完全清楚組員看到的表面現象，更掌握了他們完全不知道的底層物理真相：
 1. **套件規模**：他們以為要編譯整個 ArduPilot 倉庫，你掌握了我們是**「演算法核心精萃移植」**。
 2. **停止機制**：他們以為是程式有問題，你清楚知道那是 **CI 驗收腳本的 10 秒/20 秒計時器**。
-3. **穩定性進化**：早期時鐘漂移、馬達飽和回饋與實機 `/odom` 機體速度座標系轉換皆已透過 `verify_boost_stack.py` 全數驗證修復。
-4. **感測器體系**：他們以為模擬裝了光達，你明白**模擬是幾何軟體圍欄，實機則是翔大 H7V1 (`SDMODELH7V1`: `BMI270` + `BMP280` + 128MB Flash + EKF3)**。
+3. **穩定性進化**：馬達飽和回饋與實機 `/odom` 機體速度座標系轉換皆已透過 `verify_boost_stack.py` 驗證修復；並清楚現行 `use_sim_time` 尚未開啟的實碼邊界。
+4. **感測器體系**：他們以為模擬裝了光達，你明白**HUD 六向雷達是幾何軟體圍欄，Gazebo 另有 100Hz IMU 與 30fps FPV 相機，而實機則是翔大 H7V1 (`SDMODELH7V1`: `BMI270` + `BMP280` + 128MB Flash + EKF3)**。
 
 這份架構認知足以讓你在組員與教授面前展現出完全掌控專案頂層架構的大將之風！

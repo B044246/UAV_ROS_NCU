@@ -3,7 +3,8 @@
 > **專案名稱**：`UAV_ROS_NCU`（中央大學無人機自主飛控與空間感知專題）  
 > **目標硬體**：台灣翔大模型 **`SDMODEL H7V1`**（STM32H743 @ 480MHz，ArduPilot 官方目標 `SDMODELH7V1`）  
 > **模擬環境**：ROS 2 Jazzy + Gazebo Harmonic (SITL 200Hz 雙閉環串級控制)  
-> **建立日期**：2026-11-13  
+> **建立日期**：2026-11-13（2026-11-16 校核修正）  
+> **ROS 2 基礎與節點架構對照**：[`ros2_foundations_and_project_architecture.md`](./ros2_foundations_and_project_architecture.md)（含全部 Topic、QoS、參數與 CLI 除錯手冊）  
 > **對應核心程式**：
 > - 實機通訊橋接：[`src/ardupilot_drone_core/scripts/ardupilot_mavlink_bridge.py`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/scripts/ardupilot_mavlink_bridge.py)
 > - 實機啟動檔：[`src/drone_description/launch/hardware_h7v1.launch.py`](file:///D:/uav_ros_ncu/src/drone_description/launch/hardware_h7v1.launch.py)
@@ -31,7 +32,7 @@
 
 | 資料項目 | 實體環境 (翔大 H7V1 單板 / 實機) | 模擬環境 (Gazebo Harmonic SITL) | 對應之 ROS 2 標準話題 | 格式與說明 |
 | :--- | :--- | :--- | :--- | :--- |
-| **慣性測量 (IMU)** | 板載 **`BMI270`** 6-軸晶片 (SPI4 匯流排，50Hz) | Gazebo `gz-sim-imu-system` 感測器 (100Hz) | **`/imu/data`**<br>**`/imu/data_raw`** | `sensor_msgs/msg/Imu`<br>包含三軸線加速度 ($m/s^2$)、三軸角速度 ($rad/s$) 與融合姿態四元數 |
+| **慣性測量 (IMU)** | 板載 **`BMI270`** 6-軸晶片 (SPI4 匯流排，50Hz) | Gazebo `gz-sim-imu-system` 感測器 (100Hz) | **`/imu/data`**<br>**`/imu/data_raw`** | `sensor_msgs/msg/Imu`<br>`/imu/data` 含加速度 ($m/s^2$)、角速度 ($rad/s$) 與融合姿態四元數；`/imu/data_raw` 為**未融合原始數據**（無四元數，`orientation_covariance[0] = -1.0`，符合 ROS REP 145） |
 | **機體姿態 (Attitude)** | ArduPilot EKF3 姿態解算 (`ATTITUDE` 封包) | Gazebo 原生旋轉四元數與角速度反饋 | **`/ardupilot/attitude`**<br>**`/ardupilot/pose`** | `geometry_msgs/msg/Vector3Stamped` (Roll, Pitch, Yaw 角度)<br>`geometry_msgs/msg/PoseStamped` |
 | **空間里程計 (Odometry)** | ArduPilot EKF3 局部估測 (`LOCAL_POSITION_NED`) | Gazebo `gz-sim-odometry-publisher-system` | **`/odom`** | `nav_msgs/msg/Odometry`<br>World ENU 座標系位姿 + Body FLU 機體系速度 |
 | **馬達輸出數據 (Motors)** | M1~M4 輸出 PWM/DShot (`SERVO_OUTPUT_RAW`) | 底層控制器輸出 `/velocity_controller/commands` 轉 4 顆馬達升力 | **`/ardupilot/motor_outputs`**<br>**`/velocity_controller/commands`** | `std_msgs/msg/Float64MultiArray`<br>實機輸出 4 軸馬達 PWM 微秒值 (1000~2000µs) 與油門百分比 |
@@ -186,12 +187,16 @@ ros2 launch drone_description sim.launch.py launch_dashboard:=true
    ```bash
    bash teleop.sh
    ```
-   - `W` / `S`：前進 / 後退
-   - `A` / `D`：左移 / 右移
-   - `I` / `K`：上升 / 下降
-   - `J` / `L`：左偏航自旋 / 右偏航自旋
-   - `Space`：緊急懸停煞車
-   - `H`：一鍵自動返航起點 (RTH)
+   - `W` / `S`（或 `↑` / `↓`）：前進 / 後退（機體 $V_x$）
+   - `A` / `D`（或 `←` / `→`）：左移 / 右移（機體 $V_y$）
+   - `R` / `F`：調高 / 調低目標高度（每次 `±0.2 m`，範圍 `0.5 ~ 5.8 m`）
+   - `Q` / `E`：左轉 / 右轉偏航自旋角速度（`±15°/s`，範圍 `±45°/s`）
+   - `P`：開啟自主範圍巡航探索模式 (`PATROL`)
+   - `L`：啟動平滑垂直降落 (`LANDING`)
+   - `M`：切回手動速度遙控 (`MANUAL`)
+   - `K`：⚠️ **緊急切斷馬達上鎖 / 重新解鎖 (`DISARMED` / `ARMED`)**（切勿誤當下降鍵！）
+   - `Space` / `X`：主動煞車定點懸停 (`HOVER`)
+   - `H`：一鍵自動返航起飛點 (`RTH`)
 
 ### 5.3 執行自動巡邏與返航驗證腳本
 ```bash
