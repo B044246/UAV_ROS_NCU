@@ -910,11 +910,22 @@ class SimMavlinkGcsBridge(Node):
         ve = self.enu_vx
         vd = -self.enu_vz
 
+        if not all(math.isfinite(v) for v in (
+            self.enu_x, self.enu_y, self.enu_z,
+            self.enu_vx, self.enu_vy, self.enu_vz,
+            roll_ned, pitch_ned, yaw_ned,
+            wx_frd, wy_frd, wz_frd,
+        )):
+            return
+
         lat_deg, lon_deg, alt_amsl = self.enu_to_gps(self.enu_x, self.enu_y, self.enu_z)
-        lat_i = int(round(lat_deg * 1e7))
-        lon_i = int(round(lon_deg * 1e7))
-        alt_mm = int(round(alt_amsl * 1000.0))
-        rel_alt_mm = int(round(self.enu_z * 1000.0))
+        clamp_i32 = lambda x: max(-2147483648, min(2147483647, int(round(x))))
+        clamp_i16 = lambda x: max(-32768, min(32767, int(round(x))))
+        clamp_u16 = lambda x: max(0, min(65535, int(round(x))))
+        lat_i = clamp_i32(lat_deg * 1e7)
+        lon_i = clamp_i32(lon_deg * 1e7)
+        alt_mm = clamp_i32(alt_amsl * 1000.0)
+        rel_alt_mm = clamp_i32(self.enu_z * 1000.0)
         hdg_cdeg = int(round((math.degrees(yaw_ned) % 360.0) * 100.0)) % 36000
         hdg_deg = int(round(math.degrees(yaw_ned) % 360.0)) % 360
 
@@ -926,9 +937,9 @@ class SimMavlinkGcsBridge(Node):
         if self._tick % 2 == 0:
             self.mav.global_position_int_send(
                 t_ms, lat_i, lon_i, alt_mm, rel_alt_mm,
-                int(round(vn * 100.0)),
-                int(round(ve * 100.0)),
-                int(round(vd * 100.0)),
+                clamp_i16(vn * 100.0),
+                clamp_i16(ve * 100.0),
+                clamp_i16(vd * 100.0),
                 hdg_cdeg,
             )
             groundspeed = math.hypot(vn, ve)
@@ -949,7 +960,7 @@ class SimMavlinkGcsBridge(Node):
 
         # 5Hz: GPS_RAW_INT + MISSION_CURRENT
         if self._tick % 4 == 0:
-            groundspeed_cms = int(round(math.hypot(vn, ve) * 100.0))
+            groundspeed_cms = clamp_u16(math.hypot(vn, ve) * 100.0)
             self.mav.gps_raw_int_send(
                 t_us, 3, lat_i, lon_i, alt_mm,
                 100, 100, groundspeed_cms, hdg_cdeg, 14,

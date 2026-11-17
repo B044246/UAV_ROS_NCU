@@ -112,7 +112,7 @@
 
     <!-- 定義 4 個螺旋槳與馬達的巨集 (Macro) -->
     <!-- axis_xyz 微傾約 2.8 度，使 X 配置四軸螺旋槳產生對稱的空氣動力反扭矩 (Yaw Torque) -->
-    <xacro:macro name="propeller" params="name x y axis_xyz:='0 0 1'">
+    <xacro:macro name="propeller" params="name x y rpy:='0 0 0' axis_xyz:='0 0 1'">
         <link name="${name}_link">
             <!-- 3 吋旋翼視覺 (半徑 3.8 cm = 0.038 m) -->
             <visual>
@@ -133,24 +133,26 @@
                          izz="0.00000144"/>
             </inertial>
         </link>
-        <joint name="${name}_joint" type="revolute">
+        <joint name="${name}_joint" type="fixed">
             <parent link="base_link"/>
             <child link="${name}_link"/>
-            <origin xyz="${x} ${y} ${body_height/2.0 + 0.008}" rpy="0 0 0"/>
+            <origin xyz="${x} ${y} ${body_height/2.0 + 0.008}" rpy="${rpy}"/>
             <axis xyz="${axis_xyz}"/>
-            <limit lower="-10000" upper="10000" effort="100" velocity="1000"/>
         </joint>
+        <gazebo reference="${name}_joint">
+            <preserveFixedJoint>true</preserveFixedJoint>
+        </gazebo>
     </xacro:macro>
 
     <!-- 生成 4 個螺旋槳 (X 配置，微偏軸切向反扭矩平衡) -->
     <!-- rotor_0: 前左 (+x, +y) CCW 扭矩 -->
-    <xacro:propeller name="rotor_0" x="${motor_x}" y="${motor_y}" axis_xyz="-0.05 0.05 0.9975" />
+    <xacro:propeller name="rotor_0" x="${motor_x}" y="${motor_y}" rpy="-0.05 -0.05 0" axis_xyz="-0.05 0.05 0.9975" />
     <!-- rotor_1: 後左 (-x, +y) CW 扭矩 -->
-    <xacro:propeller name="rotor_1" x="-${motor_x}" y="${motor_y}" axis_xyz="0.05 0.05 0.9975" />
+    <xacro:propeller name="rotor_1" x="-${motor_x}" y="${motor_y}" rpy="-0.05 0.05 0" axis_xyz="0.05 0.05 0.9975" />
     <!-- rotor_2: 後右 (-x, -y) CCW 扭矩 -->
-    <xacro:propeller name="rotor_2" x="-${motor_x}" y="-${motor_y}" axis_xyz="0.05 -0.05 0.9975" />
+    <xacro:propeller name="rotor_2" x="-${motor_x}" y="-${motor_y}" rpy="0.05 0.05 0" axis_xyz="0.05 -0.05 0.9975" />
     <!-- rotor_3: 前右 (+x, -y) CW 扭矩 -->
-    <xacro:propeller name="rotor_3" x="${motor_x}" y="-${motor_y}" axis_xyz="-0.05 -0.05 0.9975" />
+    <xacro:propeller name="rotor_3" x="${motor_x}" y="-${motor_y}" rpy="0.05 -0.05 0" axis_xyz="-0.05 -0.05 0.9975" />
 
     <!-- Gazebo 物理推進器外掛 (將訊號轉化為真實升力) -->
     <xacro:macro name="gazebo_thruster" params="name">
@@ -159,6 +161,9 @@
                 <joint_name>${name}_joint</joint_name>
                 <!-- 相對模型頻道名稱，Gazebo 將註冊為 /quadrotor/cmd_thrust_${name} (直接輸入牛頓推力) -->
                 <topic>cmd_thrust_${name}</topic>
+                <p_gain>0.0</p_gain>
+                <i_gain>0.0</i_gain>
+                <d_gain>0.0</d_gain>
             </plugin>
         </gazebo>
     </xacro:macro>

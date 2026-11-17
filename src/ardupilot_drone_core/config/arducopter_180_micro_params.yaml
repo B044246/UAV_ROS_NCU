@@ -5,32 +5,32 @@ ardupilot_flight_controller:
     # =====================================================================
 
     # ArduCopter AC_AttitudeControl_Multi 姿態外環參數 (Angle -> Rate)
-    ATC_ANG_RLL_P: 5.5        # 微型機轉動慣量小，角響應較快，P 增益適度提升
-    ATC_ANG_PIT_P: 5.5
-    ATC_ANG_YAW_P: 4.5
+    ATC_ANG_RLL_P: 4.5        # 180mm 微型機角度外環 P 增益
+    ATC_ANG_PIT_P: 4.5
+    ATC_ANG_YAW_P: 3.0
     ATC_ACCEL_R_MAX: 25.0     # 3 吋機角加速度上限 (rad/s^2)
     ATC_ACCEL_P_MAX: 25.0
     ATC_ACCEL_Y_MAX: 8.0
 
-    # ArduCopter AC_PID 角速度內環參數 (Body Angular Rate PID)
-    ATC_RAT_RLL_P: 0.38       # 滾轉角速度比例增益
-    ATC_RAT_RLL_I: 0.12       # 滾轉角速度積分增益
-    ATC_RAT_RLL_D: 0.010      # 滾轉角速度微分增益
-    ATC_RAT_RLL_IMAX: 0.30    # 滾轉積分抗飽和上限 (N·m)
+    # ArduCopter AC_PID 角速度內環參數 (Body Angular Rate PID, 依 Ixx=3.14e-4 kg·m^2 標定)
+    ATC_RAT_RLL_P: 0.025      # 滾轉角速度比例增益
+    ATC_RAT_RLL_I: 0.008      # 滾轉角速度積分增益
+    ATC_RAT_RLL_D: 0.0008     # 滾轉角速度微分增益
+    ATC_RAT_RLL_IMAX: 0.05    # 滾轉積分抗飽和上限 (N)
     ATC_RAT_RLL_FLTD: 25.0    # 微分項 PT1 低通濾波器截止頻率 (Hz)
-    ATC_RAT_RLL_AFF: 0.005    # 目標角加速度前饋增益 (N·m/(rad/s^2))
+    ATC_RAT_RLL_AFF: 0.0005   # 目標角加速度前饋增益 (N/(rad/s^2))
 
-    ATC_RAT_PIT_P: 0.38
-    ATC_RAT_PIT_I: 0.12
-    ATC_RAT_PIT_D: 0.010
-    ATC_RAT_PIT_IMAX: 0.30
+    ATC_RAT_PIT_P: 0.025
+    ATC_RAT_PIT_I: 0.008
+    ATC_RAT_PIT_D: 0.0008
+    ATC_RAT_PIT_IMAX: 0.05
     ATC_RAT_PIT_FLTD: 25.0
-    ATC_RAT_PIT_AFF: 0.005
+    ATC_RAT_PIT_AFF: 0.0005
 
-    ATC_RAT_YAW_P: 0.55
-    ATC_RAT_YAW_I: 0.06
+    ATC_RAT_YAW_P: 0.25
+    ATC_RAT_YAW_I: 0.02
     ATC_RAT_YAW_D: 0.00
-    ATC_RAT_YAW_IMAX: 0.20
+    ATC_RAT_YAW_IMAX: 0.05
     ATC_RAT_YAW_FLTE: 5.0
 
     # AP_MotorsMatrix 電機混控與 180mm 試驗機懸停推力
