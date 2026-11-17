@@ -1,0 +1,78 @@
+# ==============================================================================
+# 台灣翔大模型 SDMODEL H7V1 飛控板 - 桌面裸板安全測試專用參數檔
+# (SDMODELH7V1 Bare-Board Desktop Bench Test Profile)
+# 
+# 適用情境：
+# 1. 手邊僅有 H7V1 單個飛控板（無外接 GPS、無外接羅盤、無電調、無馬達、無動力電池、無接收機）。
+# 2. 透過一條 USB Type-C 連接線接上電腦，在 Mission Planner 中進行感測器驗證、姿態測試與解鎖測試。
+# 
+# 關鍵裸板配置特點：
+# - COMPASS_ENABLE = 0: H7V1 板載僅有 BMI270 (IMU) 與 BMP280 (氣壓計)，無板載磁羅盤！
+#   關閉羅盤可避免 Mission Planner 出現 "PreArm: Compass not healthy / not calibrated" 警報。
+# - ARMING_CHECK = 0: 關閉起飛前檢查閘門，允許在桌面無 RC、無 GPS、無羅盤、無電池時進行解鎖測試。
+# - FS_THR_ENABLE = 0: 關閉油門失控保護，避免在未接遙控接收機時觸發 Radio Failsafe。
+# - BATT_FS_LOW_ACT / CRT_ACT = 0: 關閉低電壓保護，避免 USB 5V 供電被誤判為電池低電壓返航。
+# - BRD_SAFETYENABLE = 0: 關閉硬體安全開關需求。
+# - SERIAL0 = MAVLink 2 (115200 bps): USB Type-C 隨插即連。
+# - SERIAL1 = MAVLink 2 (921600 bps): 預備 ROS 2 機載電腦連線。
+# 
+# 使用方法：
+# 1. Mission Planner 連線飛控 (COMx, 115200)。
+# 2. [CONFIG] -> [Full Parameter List] -> [Load from file] 選擇此檔案。
+# 3. 點選 [Write Params] 寫入飛控，重新插拔 USB 重啟生效。
+# ==============================================================================
+
+# 1. 串口配置 (SERIAL Ports)
+SERIAL0_PROTOCOL,2
+SERIAL0_BAUD,115
+SERIAL1_PROTOCOL,2
+SERIAL1_BAUD,921
+SERIAL3_PROTOCOL,2
+SERIAL3_BAUD,921
+SERIAL4_PROTOCOL,5
+SERIAL4_BAUD,115
+SERIAL6_PROTOCOL,23
+SERIAL7_PROTOCOL,16
+
+# 2. 裸板桌面測試：關閉羅盤檢測 (H7V1 無板載磁羅盤，僅外接 GPS 模組上才有羅盤)
+COMPASS_ENABLE,0
+COMPASS_USE,0
+COMPASS_USE2,0
+COMPASS_USE3,0
+
+# 3. 裸板桌面測試：關閉起飛前檢查閘門與失控保護
+ARMING_CHECK,0
+FS_THR_ENABLE,0
+FS_GCS_ENABLE,0
+BRD_SAFETYENABLE,0
+AHRS_GPS_USE,0
+DISARM_DELAY,0
+
+# 4. 板載感測器、電池監控與儲存配置
+BATT_MONITOR,4
+BATT_VOLT_PIN,10
+BATT_CURR_PIN,11
+BATT_VOLT_MULT,10.1
+BATT_FS_LOW_ACT,0
+BATT_FS_CRT_ACT,0
+
+LOG_BACKEND_TYPE,1
+FRAME_CLASS,1
+FRAME_TYPE,12
+
+# 5. 高頻遙測串流速率 (SR0 供 Type-C USB Mission Planner，SR1 供 SERIAL1 ROS 2 機載電腦)
+SR0_EXTRA1,50
+SR0_EXTRA2,20
+SR0_EXTRA3,10
+SR0_POSITION,50
+SR0_RAW_SENS,20
+SR0_EXT_STAT,10
+SR0_RC_CHAN,20
+
+SR1_EXTRA1,50
+SR1_EXTRA2,20
+SR1_EXTRA3,10
+SR1_POSITION,50
+SR1_RAW_SENS,20
+SR1_EXT_STAT,10
+SR1_RC_CHAN,20

@@ -76,46 +76,117 @@ BATT_VOLT_MULT,10.1   # 官方標準分壓倍率 (可用三用電錶量測實機
 
 ---
 
-## 4. 階段一 SOP：目前手邊僅有「H7V1 裸板本體」之桌面 Type-C 單板驗證
+## 4. 階段一 SOP：目前手邊僅有「H7V1 裸板本體」之桌面 Type-C 單板驗證與 Mission Planner
 
-當您手邊**只有翔大 H7V1 飛控板本體**（尚未接上電調、馬達、電池或 GPS）時，即可透過一條 **USB Type-C 傳輸線**完成完整的韌體燒錄、參數寫入與 ROS 2 雙向 MAVLink 姿態/HUD 聯調：
+當您手邊**只有翔大 H7V1 飛控板本體**（尚未接上電調、馬達、電池、GPS 或外接羅盤）時，即可透過一條 **USB Type-C 傳輸線**完成完整的韌體燒錄、感測器校準、桌面調參以及 ROS 2 雙向 MAVLink 聯調。
 
-### 步驟 1：燒錄 `SDMODELH7V1` 官方 ArduCopter 韌體與匯入參數
-1. 使用具資料傳輸功能的 **USB Type-C 線**將 H7V1 連接至 Windows 電腦。
-2. 開啟 **Mission Planner** $\rightarrow$ 點選上方 **[安裝韌體 (Install Firmware)]** $\rightarrow$ 搜尋選擇 **`SDMODELH7V1` (ArduCopter 4.5+)** 進行燒錄。
-3. 燒錄完成後連線至飛控板，進入 **[配置/調試 (CONFIG)] $\rightarrow$ [全部參數表 (Full Parameter List)]**。
-4. 點選右側 **[載入檔案 (Load from file)]**，選擇本專案的 [`src/ardupilot_drone_core/config/h7v1_serial_params.param`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/config/h7v1_serial_params.param)，點選 **[寫入參數 (Write Params)]** 後拔插 USB 重啟飛控板。
-5. 在桌面水平靜置 H7V1，執行 **[初始設定] $\rightarrow$ [必要硬體] $\rightarrow$ [加速度計校準 (Accel Calibration)]** 完成六面校準。
+桌面捷徑提示：Mission Planner 捷徑已放置於桌面：
+`C:\Users\TUF Gaming\Desktop\Mission Planner.lnk`（指向本機安裝目錄）。
 
-### 步驟 2：將 H7V1 USB 串口透傳至 WSL2 / Docker 容器
-1. 在 Windows 以**系統管理員身分**開啟 PowerShell，執行專案內建透傳腳本：
+---
+
+### 4.1 三種連線與操作模式架構
+
+```
+【情境 A：純 Windows 桌面單板調試 (直連 COM 埠)】
+  [翔大 H7V1 裸板] ──(USB Type-C)──> [Windows COMx (115200 bps)] ──> [Mission Planner]
+  * 適用：燒錄韌體、匯入裸板參數 h7v1_bareboard_bench.param、六面加速度校準、感測器健康檢查。
+
+【情境 B：Gazebo 模擬器與 Mission Planner 雙向連網 (UDP 14550)】
+  [Gazebo 物理模擬 + 飛控核心] ──(ROS 2 sim_mavlink_gcs_bridge)──> [UDP 127.0.0.1:14550] ──> [Mission Planner]
+  * 適用：在無實機風險下驗證自動起飛、懸停、航線規劃 (PLAN)、Fly-To-Here 與手動遙控。
+
+【情境 C：ROS 2 實機橋接與 Mission Planner 共存模式 (UDP 14550 雙向透傳)】
+  [翔大 H7V1 裸板] ──(Type-C /dev/ttyACM0)──> [ROS 2 hardware_h7v1.launch.py]
+                                                          │
+                                                          ├──> [ROS 2 話題: /imu/data, /ardupilot/attitude, /odom]
+                                                          └──(UDP 14550 雙向轉發)──> [Windows Mission Planner]
+  * 適用：同時在 ROS 2 開發演算法，並在 Windows Mission Planner 即時監看姿態水平儀與飛控狀態。
+```
+
+---
+
+### 4.2 步驟 1：燒錄 `SDMODELH7V1` 韌體與匯入裸板安全參數
+
+1. 使用具傳輸功能的 **USB Type-C 線**將 H7V1 連接至電腦。
+2. 啟動 **Mission Planner**（可直接點擊桌面捷徑）：
+   - 右上角通訊埠選擇對應之 **`COMx`**（如 `ArduPilot (COMx)` 或 `STMicroelectronics Virtual COM Port`）。
+   - 鮑率選擇 **`115200`**。
+3. **燒錄韌體**（若尚未燒錄）：
+   - 進入 **[初始設定 (SETUP)] $\rightarrow$ [安裝韌體 (Install Firmware)]**。
+   - 選擇多軸旋翼機 (ArduCopter)，在硬體目標清單中搜尋並選擇 **`SDMODELH7V1` (ArduCopter 4.5+)** 完成燒錄。
+4. **載入裸板測試專用參數檔 (`h7v1_bareboard_bench.param`)**：
+   - 連線後進入 **[配置/調試 (CONFIG)] $\rightarrow$ [全部參數表 (Full Parameter List)]**。
+   - 點選右側 **[載入檔案 (Load from file)]**，選取專案目錄中的：
+     [`src/ardupilot_drone_core/config/h7v1_bareboard_bench.param`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/config/h7v1_bareboard_bench.param)
+   - 點選 **[寫入參數 (Write Params)]**，拔插 USB 傳輸線重啟飛控板。
+
+> 💡 **重要說明：為何裸板必須使用 `h7v1_bareboard_bench.param`？**
+> 1. **`COMPASS_ENABLE = 0`**：翔大 H7V1 板載**僅有 BMI270 (IMU) 與 BMP280 (氣壓計)，無內建磁羅盤**（磁羅盤通常做在外接 GPS 模組上透過 I2C 連接）。若未關閉羅盤，Mission Planner 會持續報紅警告 `PreArm: Compass not healthy` 或 `PreArm: Compass not calibrated`。
+> 2. **`ARMING_CHECK = 0`**：桌面裸板無外接接收機、GPS、電池與安全開關，設為 0 可解除所有 PreArm 鎖定，方便在桌面透過 Mission Planner 測試解鎖 (Arming) 與馬達微秒 (PWM) 訊號。
+> 3. **`FS_THR_ENABLE = 0`**：避免在未接遙控接收機時持續觸發 Radio Failsafe 失控保護。
+> 4. **`BATT_FS_LOW_ACT = 0`**：避免 USB 5V 弱電供電誤觸發低電壓緊急返航。
+
+---
+
+### 4.3 步驟 2：加速度計六面校準 (Accel Calibration)
+
+1. 在 Mission Planner 中連線飛控板。
+2. 進入 **[初始設定 (SETUP)] $\rightarrow$ [必要硬體 (Mandatory Hardware)] $\rightarrow$ [加速度計校準 (Accel Calibration)]**。
+3. 點選 **[校準加速度計 (Calibrate Accel)]**，依照畫面提示將飛控板依序放置於 6 個方位並點擊確定：
+   - **Level (水平放置)**：飛控板水平朝上靜置於桌面。
+   - **On its LEFT side (左側立起)**：飛控板左邊緣朝下立起。
+   - **On its RIGHT side (右側立起)**：飛控板右邊緣朝下立起。
+   - **Nose DOWN (機頭朝下)**：飛控板前邊緣朝下垂直立起。
+   - **Nose UP (機頭朝上)**：飛控板後邊緣朝下垂直立起。
+   - **On its BACK (背面朝上)**：飛控板反面朝上水平靜置。
+4. 校準完成後畫面顯示 `Calibration Successful!`。
+
+---
+
+### 4.4 步驟 3：桌面裸板 4 大感測器與狀態驗證清單
+
+切換至 Mission Planner 主頁面 **[飛行數據 (DATA)]**：
+
+| 驗證項目 | 操作與觀察方式 | 正常標準指標 |
+| :--- | :--- | :--- |
+| **1. 姿態人工水平儀** | 手持 H7V1 裸板進行俯仰、滾轉與自旋 | 畫面 3D 地平儀即時跟隨運動：<br>• 機頭朝下 $\rightarrow$ 俯仰角 (Pitch) 下降<br>• 機身向左傾 $\rightarrow$ 滾轉角 (Roll) 向左傾斜<br>• 水平旋轉 $\rightarrow$ 羅盤方位 (Heading) 連續平滑改變 |
+| **2. 板載 BMI270 原始加速度** | 點擊下方分頁 **[Status]**，尋找 `ax`, `ay`, `az` | 水平靜置於桌面上時：<br>`ax ≈ 0.0 m/s²`, `ay ≈ 0.0 m/s²`, `az ≈ -9.8 m/s²`（或 +9.8） |
+| **3. 板載 BMP280 氣壓計高度** | 觀察 HUD 左側或 Status 中的 `alt` / `baro_alt` | 顯示局部相對高度；手持飛控板上下抬升 1 公尺或朝氣壓孔輕吹氣，數值應立即產生微幅起伏響應 |
+| **4. 晶片溫度** | 查看 Status 中的 `temp` | 顯示約 30°C ~ 45°C 之 BMI270 正常工作溫度 |
+
+---
+
+### 4.5 步驟 4：切換至 ROS 2 硬體橋接與 Mission Planner 雙向共存
+
+若要同時執行 ROS 2 節點並在 Mission Planner 中觀看資料：
+1. 先中斷 Mission Planner 的 COM 埠連線（斷開串口佔用）。
+2. 在 PowerShell 執行透傳腳本（若透過 WSL2）：
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\setup_h7v1_serial.ps1
    ```
-2. 進入 WSL2 (`Ubuntu-24.04`) 或 Dev Container（`.devcontainer/devcontainer.json` 已配置 `--privileged` 與 `-v /dev:/dev` 支援熱插拔），確認 `/dev/ttyACM0` 存在並開放權限：
+3. 在 WSL2 啟動 ROS 2 實機橋接器：
    ```bash
-   bash scripts/setup_h7v1_serial.sh
-   ls -l /dev/ttyACM*
+   ros2 launch drone_description hardware_h7v1.launch.py port:=/dev/ttyACM0 baud:=921600
    ```
+4. 回到 Windows **Mission Planner**：
+   - 右上角下拉選單切換至 **`UDP`**。
+   - 點擊 **[Connect]**，通訊埠輸入 **`14550`**。
+   - 1 秒內即可無縫連線！此時 ROS 2 與 Mission Planner 同時雙向運作，零衝突。
 
-### 步驟 3：啟動 H7V1 實機通訊橋接與 HUD 儀表板（裸板無電池模式）
-在 WSL2 / 容器終端機執行：
-```bash
-source /opt/ros/jazzy/setup.bash
-source ~/.uav_ros_install/setup.bash
+---
 
-# 啟動 H7V1 實機橋接與即時 HUD 儀表板 (桌面無槳安全模式，auto_arm_and_takeoff 預設為 false)
-ros2 launch drone_description hardware_h7v1.launch.py port:=/dev/ttyACM0 baud:=921600
-```
+### 4.6 步驟 5：Gazebo 模擬器對接 Mission Planner (Option 1)
 
-### 步驟 4：裸板 4 項桌面驗收指標
-1. **心跳與板卡識別**：終端機印出 `✅ 已成功連線至 翔大 H7V1 (SDMODELH7V1) / ArduPilot！(System ID: 1, Component ID: 1)`。
-2. **BMI270 姿態同向測試**：手持 H7V1 裸板：
-   - **機頭朝下俯仰** $\rightarrow$ HUD 的 `Pitch` 顯示負值（或依 FLU 定義變化）、水平儀同步擺動。
-   - **機身向左傾斜** $\rightarrow$ HUD 的 `Roll` 同步變化。
-   - **水平旋轉機頭** $\rightarrow$ HUD 的 `Yaw` 連續平滑變化（且透過修正後的四元數公式，複合傾斜時無耦合扭曲）。
-3. **無電池 USB 供電保護驗證**：因為僅插 Type-C 未接電池，飛控回報 `SYS_STATUS.voltage_battery = 65535 (UINT16_MAX)` 或 `0V`，`ardupilot_mavlink_bridge` 會自動識別為 `present=False`（未接電池/USB 供電），**不會誤觸發低電壓自動返航 (`CRITICAL_RTL`)**。
-4. **EKF3 健康度安全閘門驗證**：執行 `ros2 topic echo /ardupilot/ekf_healthy`。在無 GPS 的室內裸板狀態下，若尚未注入視覺定位 (`/vision_odom`)，切 `GUIDED` 模式時 `ekf_healthy` 會如實反映水平定位未就緒，且 `mission_planner` 的 `require_ekf_healthy` 閘門會阻止誤起飛。
+若手邊無飛控或進行純軟體驗證：
+1. 在 WSL2 啟動模擬環境（已內建 MAVLink 2 UDP 14550 橋接）：
+   ```bash
+   ros2 launch drone_description sim.launch.py
+   ```
+2. 在 Windows **Mission Planner**：
+   - 右上角下拉選單選擇 **`UDP`**。
+   - 點擊 **[Connect]**，通訊埠輸入 **`14550`**。
+   - Mission Planner 將連入 Gazebo 模擬飛控，可進行起飛、懸停航線規劃 (`PLAN`) 與 `Fly To Here` 導航驗證！
 
 ---
 

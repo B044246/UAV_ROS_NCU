@@ -43,14 +43,23 @@
 
 ## 2. 第一階段 SOP：手邊僅有「翔大 H7V1 裸板」桌面 Type-C 測試
 
-當您目前**手邊只有一張翔大 H7V1 飛控裸板**（尚未焊接馬達、電調、未接電池、無外接 GPS）：
+當您目前**手邊只有一張翔大 H7V1 飛控裸板**（尚未焊接馬達、電調、未接電池、無外接 GPS / 外接羅盤）：
+
+> 🖥️ **桌面捷徑提示**：Mission Planner 捷徑已放置於桌面：  
+> `C:\Users\TUF Gaming\Desktop\Mission Planner.lnk`
 
 ```
-[Windows 電腦] <====== USB Type-C 傳輸線 ======> [翔大 H7V1 飛控裸板 (BMI270)]
-      │
-      ├── (A) 透過 usbipd 透傳串口至 WSL2/Docker 容器 (/dev/ttyACM0)
-      ├── (B) 啟動 ROS 2 橋接器: ros2 launch drone_description hardware_h7v1.launch.py
-      └── (C) Windows 端 Mission Planner 透過 UDP 14550 同步連線
+[模式 1：直連 Windows COM 埠]
+  [H7V1 裸板] ──(Type-C)──> [Windows COMx @ 115200] ──> [Mission Planner]
+  * 執行：六面加速度計校準、匯入 h7v1_bareboard_bench.param (關閉羅盤 COMPASS_ENABLE=0 與 ARMING_CHECK=0)。
+
+[模式 2：Gazebo 模擬器對接 (Option 1)]
+  [Gazebo SITL 模擬] ──(sim_mavlink_gcs_bridge)──> [UDP 127.0.0.1:14550] ──> [Mission Planner]
+  * 執行：無人機起飛懸停、航線規劃 PLAN、Fly To Here 與鍵盤遙控。
+
+[模式 3：ROS 2 實機橋接與地面站共存]
+  [H7V1 裸板] ──(Type-C /dev/ttyACM0)──> [ROS 2 hardware_h7v1.launch.py] ──(UDP 14550)──> [Mission Planner]
+  * 執行：ROS 2 與 Mission Planner 同步接收 50Hz IMU、姿態地平儀與馬達輸出。
 ```
 
 ### 步驟 2.1：硬體連接與 Windows 埠號確認
@@ -58,28 +67,32 @@
 2. 在 Windows 按 `Win + X` $\rightarrow$ 選擇 **[裝置管理員]** $\rightarrow$ 展開 **[連接埠 (COM 和 LPT)]**。
 3. 確認出現 **`ArduPilot (COMx)`** 或 **`STMicroelectronics Virtual COM Port (COMx)`**。
 
-### 步驟 2.2：將串口透傳至 WSL2
-若您在 Windows WSL2 (Ubuntu 24.04) 中運行 ROS 2：
-1. 以**系統管理員身分**開啟 Windows PowerShell，執行本專案內建的透傳腳本：
+### 步驟 2.2：在 Mission Planner 匯入裸板安全參數與加速度校準
+1. 開啟 Mission Planner，右上角選擇對應之 **`COMx`**，鮑率選擇 **`115200`**，點選 **[Connect]**。
+2. 進入 **[CONFIG] $\rightarrow$ [Full Parameter List]**，點選 **[Load from file]**，載入：
+   [`src/ardupilot_drone_core/config/h7v1_bareboard_bench.param`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/config/h7v1_bareboard_bench.param)
+   點選 **[Write Params]**（自動關閉無外接羅盤警告 `COMPASS_ENABLE=0`、解除起飛檢查 `ARMING_CHECK=0` 與油門失控保護 `FS_THR_ENABLE=0`）。
+3. 進入 **[SETUP] $\rightarrow$ [Mandatory Hardware] $\rightarrow$ [Accel Calibration]**，完成 6 面加速度校準。
+
+### 步驟 2.3：將串口透傳至 WSL2 並啟動 ROS 2 實機橋接 (共存模式)
+若需切換至 ROS 2 演算法開發：
+1. 先在 Mission Planner 中點選 **[Disconnect]** 釋放 COM 埠。
+2. 以**系統管理員身分**開啟 Windows PowerShell，執行專案內建的透傳腳本：
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\setup_h7v1_serial.ps1
    ```
-2. 進入 WSL2 終端機，執行權限配置並確認裝置就緒：
+3. 進入 WSL2 終端機，執行權限配置並確認裝置就緒：
    ```bash
    bash scripts/setup_h7v1_serial.sh
    ls -l /dev/ttyACM*
    ```
-   看到 `crw-rw-rw- 1 root dialout /dev/ttyACM0` 即表示硬體就緒！
-
-### 步驟 2.3：一鍵啟動 H7V1 實機橋接與 HUD 儀表板
-在 WSL2 或 Docker 終端機中載入環境並啟動：
-```bash
-source /opt/ros/jazzy/setup.bash
-source ~/.uav_ros_install/setup.bash 2>/dev/null || true
-
-# 啟動 H7V1 專用硬體啟動檔 (預設連線 /dev/ttyACM0 @ 921600 bps，啟動 HUD 儀表板)
-ros2 launch drone_description hardware_h7v1.launch.py port:=/dev/ttyACM0 baud:=921600
-```
+4. 啟動 H7V1 實機通訊橋接（自動開啟 UDP 14550 透傳）：
+   ```bash
+   source /opt/ros/jazzy/setup.bash
+   source ~/.uav_ros_install/setup.bash 2>/dev/null || true
+   ros2 launch drone_description hardware_h7v1.launch.py port:=/dev/ttyACM0 baud:=921600
+   ```
+5. 回到 Windows Mission Planner，右上角改選 **`UDP`**，點選 **[Connect]**，通訊埠輸入 **`14550`** 即可同時雙向連線！
 
 ---
 

@@ -171,10 +171,35 @@ def test_bridge_topics_and_gcs_forward():
 
     print("  [PASS] IMU、姿態、馬達 PWM、GCS UDP 雙向透傳與 Launch 檔完整配置全部就緒")
 
+def test_bareboard_param_profile():
+    print("\n=== [Test 6] 驗證 H7V1 桌面裸板參數檔 (h7v1_bareboard_bench.param) 配置 ===")
+    param_path = 'src/ardupilot_drone_core/config/h7v1_bareboard_bench.param'
+    assert os.path.isfile(param_path), f"Missing {param_path}"
+
+    params = {}
+    with open(param_path, 'r', encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split(',')
+            if len(parts) >= 2:
+                params[parts[0].strip()] = parts[1].strip()
+
+    assert params.get('COMPASS_ENABLE') == '0', "COMPASS_ENABLE must be 0 for bare board without compass"
+    assert params.get('ARMING_CHECK') == '0', "ARMING_CHECK must be 0 for bench desktop testing"
+    assert params.get('FS_THR_ENABLE') == '0', "FS_THR_ENABLE must be 0 for bare board without RC receiver"
+    assert params.get('SERIAL0_PROTOCOL') == '2', "SERIAL0_PROTOCOL must be 2 (MAVLink2)"
+    assert params.get('SERIAL1_PROTOCOL') == '2', "SERIAL1_PROTOCOL must be 2 (MAVLink2)"
+    assert params.get('SERIAL1_BAUD') == '921', "SERIAL1_BAUD must be 921 (921600 bps)"
+    assert params.get('FRAME_TYPE') == '12', "FRAME_TYPE must be 12 (Betaflight X)"
+    print("  [PASS] H7V1 裸板專用參數 (COMPASS_ENABLE=0, ARMING_CHECK=0, SERIAL0/1 MAVLink2) 驗證完整通過")
+
 if __name__ == '__main__':
     test_ast()
     test_urdf_xml()
     test_quaternion_and_frd_flu_math()
     test_hardware_pwm_thrust_calculation()
     test_bridge_topics_and_gcs_forward()
-    print("\n✅ 所有翔大 H7V1 實機與 Gazebo 模擬功能測試全部通過 (5/5 PASS)！")
+    test_bareboard_param_profile()
+    print("\n✅ 所有翔大 H7V1 實機與 Gazebo 模擬功能測試全部通過 (6/6 PASS)！")
