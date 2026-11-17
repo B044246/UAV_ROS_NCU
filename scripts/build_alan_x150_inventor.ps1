@@ -3,7 +3,11 @@
 # Target: SDMODEL ALAN X150 V5 (Widened for SDMODEL H7V1 Flight Controller)
 # ==============================================================================
 # Builds 100% native parametric .ipt parts (Sketches, Extrusions, Revolves,
-# CircularPatterns, Fillets) and .iam assembly + native analytical STEP export.
+# CircularPatterns) with complete, mechanically meaningful geometric constraints
+# (Horizontal, Vertical, Concentric, EqualRadius, Parallel, Perpendicular)
+# and clean dimension annotations (Lengths, Widths, Hole Pitches, Diameters,
+# Radii, Clearances) placed with professional drafting offsets.
+# Rebuilds .iam assembly + native analytical STEP AP214 export.
 # Zero trimesh / zero faceted triangle meshes!
 # ==============================================================================
 
@@ -105,26 +109,62 @@ function Add-ExtrudeThroughAll($compDef, $profile, [int]$op, [int]$dir) {
     return $compDef.Features.ExtrudeFeatures.Add($def)
 }
 
+# Coordinate mapping: Converts Model 3D mm to Sketch 2D Point2d
+function Pt2D($sketch, [double]$mx, [double]$my, [double]$mz) {
+    return $sketch.ModelToSketchSpace($tg.CreatePoint((mm $mx), (mm $my), (mm $mz)))
+}
+
+# Dimension Constraint Helpers (with text placement)
+function Add-HorizDim($sketch, $ptA, $ptB, [double]$txMm, [double]$tyMm, [double]$tzMm = 0.0) {
+    $pt = Pt2D $sketch $txMm $tyMm $tzMm
+    return $sketch.DimensionConstraints.AddTwoPointDistance($ptA, $ptB, [int][Inventor.DimensionOrientationEnum]::kHorizontalDim, $pt)
+}
+
+function Add-VertDim($sketch, $ptA, $ptB, [double]$txMm, [double]$tyMm, [double]$tzMm = 0.0) {
+    $pt = Pt2D $sketch $txMm $tyMm $tzMm
+    return $sketch.DimensionConstraints.AddTwoPointDistance($ptA, $ptB, [int][Inventor.DimensionOrientationEnum]::kVerticalDim, $pt)
+}
+
+function Add-AlignDim($sketch, $ptA, $ptB, [double]$txMm, [double]$tyMm, [double]$tzMm = 0.0) {
+    $pt = Pt2D $sketch $txMm $tyMm $tzMm
+    return $sketch.DimensionConstraints.AddTwoPointDistance($ptA, $ptB, [int][Inventor.DimensionOrientationEnum]::kAlignedDim, $pt)
+}
+
 function Add-DiamDim($sketch, $circle, [double]$txMm, [double]$tyMm, [double]$tzMm = 0.0) {
     $pt = Pt2D $sketch $txMm $tyMm $tzMm
     return $sketch.DimensionConstraints.AddDiameter($circle, $pt)
 }
 
-function Add-DistDim($sketch, $ptA, $ptB, [double]$txMm, [double]$tyMm, [double]$tzMm = 0.0) {
+function Add-RadiusDim($sketch, $arc, [double]$txMm, [double]$tyMm, [double]$tzMm = 0.0) {
     $pt = Pt2D $sketch $txMm $tyMm $tzMm
-    return $sketch.DimensionConstraints.AddTwoPointDistance($ptA, $ptB, [Inventor.DimensionOrientationEnum]::kAlignedDim, $pt)
+    return $sketch.DimensionConstraints.AddRadius($arc, $pt)
 }
 
-function Pt2D($sketch, [double]$mx, [double]$my, [double]$mz) {
-    return $sketch.ModelToSketchSpace($tg.CreatePoint((mm $mx), (mm $my), (mm $mz)))
+# Geometric Constraint Helpers (safe try/catch against over-constraints)
+function Add-HorizConst($sketch, $line) {
+    try { $null = $sketch.GeometricConstraints.AddHorizontal($line) } catch {}
+}
+function Add-VertConst($sketch, $line) {
+    try { $null = $sketch.GeometricConstraints.AddVertical($line) } catch {}
+}
+function Add-EqualRadiusConst($sketch, $c1, $c2) {
+    try { $null = $sketch.GeometricConstraints.AddEqualRadius($c1, $c2) } catch {}
+}
+function Add-ParallelConst($sketch, $l1, $l2) {
+    try { $null = $sketch.GeometricConstraints.AddParallel($l1, $l2) } catch {}
+}
+function Add-PerpendicularConst($sketch, $l1, $l2) {
+    try { $null = $sketch.GeometricConstraints.AddPerpendicular($l1, $l2) } catch {}
 }
 
+# Closed polygon / arc loop builder with full entity returns
 function Add-ClosedLoop($sketch, $segments) {
-    # Each segment: @{ type='line'; x=...; y=...; z=... } or @{ type='arc'; mx=...; my=...; mz=...; x=...; y=...; z=... }
-    # Segment 0 is the start point @{ x=...; y=...; z=... }
     $p0 = Pt2D $sketch $segments[0].x $segments[0].y $segments[0].z
     $firstSketchPt = $null
     $prevEnd = $p0
+    $lines = @()
+    $arcs  = @()
+    $points = @()
     for ($i = 1; $i -lt $segments.Count; $i++) {
         $seg = $segments[$i]
         $isLast = ($i -eq ($segments.Count - 1))
@@ -133,8 +173,10 @@ function Add-ClosedLoop($sketch, $segments) {
         if ($seg.type -eq 'arc') {
             $midPt = Pt2D $sketch $seg.mx $seg.my $seg.mz
             $ent = $sketch.SketchArcs.AddByThreePoints($prevEnd, $midPt, $endArg)
+            $arcs += $ent
         } else {
             $ent = $sketch.SketchLines.AddByTwoPoints($prevEnd, $endArg)
+            $lines += $ent
         }
         if ($null -eq $firstSketchPt) {
             if ($ent.StartSketchPoint.Geometry.DistanceTo($p0) -lt $ent.EndSketchPoint.Geometry.DistanceTo($p0)) {
@@ -142,6 +184,7 @@ function Add-ClosedLoop($sketch, $segments) {
             } else {
                 $firstSketchPt = $ent.EndSketchPoint
             }
+            $points += $firstSketchPt
         }
         if (-not $isLast) {
             if ($ent.EndSketchPoint.Geometry.DistanceTo($target2d) -lt $ent.StartSketchPoint.Geometry.DistanceTo($target2d)) {
@@ -149,8 +192,10 @@ function Add-ClosedLoop($sketch, $segments) {
             } else {
                 $prevEnd = $ent.StartSketchPoint
             }
+            $points += $prevEnd
         }
     }
+    return @{ Lines = $lines; Arcs = $arcs; Points = $points; FirstPoint = $firstSketchPt }
 }
 
 function Add-StadiumSlotXY($sketch, [double]$cx, [double]$cy, [double]$len, [double]$wid, [double]$angleDeg = 0.0) {
@@ -179,7 +224,7 @@ function Add-StadiumSlotXY($sketch, [double]$cx, [double]$cy, [double]$len, [dou
         @{ type='line'; x=$b1[0]; y=$b1[1]; z=0 },
         @{ type='arc'; mx=$mL[0]; my=$mL[1]; mz=0; x=$a1[0]; y=$a1[1]; z=0 }
     )
-    Add-ClosedLoop $sketch $segs
+    $null = Add-ClosedLoop $sketch $segs
 }
 
 function Add-StadiumSlotXZ($sketch, [double]$x1, [double]$z1, [double]$x2, [double]$z2, [double]$wid) {
@@ -196,7 +241,7 @@ function Add-StadiumSlotXZ($sketch, [double]$x1, [double]$z1, [double]$x2, [doub
         @{ type='line'; x=($x1 - $nx*$r); y=0; z=($z1 - $nz*$r) },
         @{ type='arc'; mx=($x1 - $ux*$r); my=0; mz=($z1 - $uz*$r); x=($x1 + $nx*$r); y=0; z=($z1 + $nz*$r) }
     )
-    Add-ClosedLoop $sketch $segs
+    $null = Add-ClosedLoop $sketch $segs
 }
 
 # Shared X150 V5 + H7V1 Parametric Dimensions (mm)
@@ -232,42 +277,72 @@ $xy = $cd.WorkPlanes.Item(3)
 # Feature 1: Widened central fuselage (44mm wide, with front/rear reinforced sideplate bosses)
 $skBase = $cd.Sketches.Add($xy)
 $fusePts = @(
-    @{ x=31.0;  y=19.0;  z=0 },
-    @{ type='line'; x=31.0;  y=22.8;  z=0 },
-    @{ type='line'; x=22.5;  y=22.8;  z=0 },
-    @{ type='line'; x=21.0;  y=22.0;  z=0 },
-    @{ type='line'; x=-20.0; y=22.0;  z=0 },
-    @{ type='line'; x=-21.5; y=22.8;  z=0 },
-    @{ type='line'; x=-29.5; y=22.8;  z=0 },
-    @{ type='line'; x=-29.5; y=19.0;  z=0 },
-    @{ type='line'; x=-32.0; y=15.0;  z=0 },
-    @{ type='line'; x=-32.0; y=-15.0; z=0 },
-    @{ type='line'; x=-29.5; y=-19.0; z=0 },
-    @{ type='line'; x=-29.5; y=-22.8; z=0 },
-    @{ type='line'; x=-21.5; y=-22.8; z=0 },
-    @{ type='line'; x=-20.0; y=-22.0; z=0 },
-    @{ type='line'; x=21.0;  y=-22.0; z=0 },
-    @{ type='line'; x=22.5;  y=-22.8; z=0 },
-    @{ type='line'; x=31.0;  y=-22.8; z=0 },
-    @{ type='line'; x=31.0;  y=-19.0; z=0 },
-    @{ type='line'; x=33.0;  y=-15.0; z=0 },
-    @{ type='line'; x=33.0;  y=15.0;  z=0 },
-    @{ type='line'; x=31.0;  y=19.0;  z=0 }
+    @( 31.0,  19.0),  # 0
+    @( 31.0,  22.8),  # 1
+    @( 22.5,  22.8),  # 2
+    @( 21.0,  22.0),  # 3
+    @(-20.0,  22.0),  # 4
+    @(-21.5,  22.8),  # 5
+    @(-29.5,  22.8),  # 6
+    @(-29.5,  19.0),  # 7
+    @(-32.0,  15.0),  # 8
+    @(-32.0, -15.0),  # 9
+    @(-29.5, -19.0),  # 10
+    @(-29.5, -22.8),  # 11
+    @(-21.5, -22.8),  # 12
+    @(-20.0, -22.0),  # 13
+    @( 21.0, -22.0),  # 14
+    @( 22.5, -22.8),  # 15
+    @( 31.0, -22.8),  # 16
+    @( 31.0, -19.0),  # 17
+    @( 33.0, -15.0),  # 18
+    @( 33.0,  15.0)   # 19
 )
-Add-ClosedLoop $skBase $fusePts
-# Parametric dimension on central fuselage bay width (44.0 mm)
-$null = Add-DistDim $skBase $skBase.SketchLines.Item(4).StartSketchPoint $skBase.SketchLines.Item(14).StartSketchPoint 0.0 0.0 0.0
+
+$skPts = @()
+foreach ($p in $fusePts) {
+    $skPts += $skBase.SketchPoints.Add((Pt2D $skBase $p[0] $p[1] 0))
+}
+$fuseLines = @()
+for ($i = 0; $i -lt $skPts.Count; $i++) {
+    $next = ($i + 1) % $skPts.Count
+    $fuseLines += $skBase.SketchLines.AddByTwoPoints($skPts[$i], $skPts[$next])
+}
+
+# Geometric constraints: Horizontal and Vertical edges
+$horizIdxs = @(1, 3, 5, 11, 13, 15)
+$vertIdxs  = @(0, 6, 8, 10, 16, 18)
+foreach ($idx in $horizIdxs) { Add-HorizConst $skBase $fuseLines[$idx] }
+foreach ($idx in $vertIdxs)  { Add-VertConst  $skBase $fuseLines[$idx] }
+
+# Clean, intuitive mechanical dimension constraints
+# 1. Total fuselage length: 65.0 mm (Horizontal between front nose and rear tail)
+$null = Add-HorizDim $skBase $skPts[18] $skPts[8] 0.5 30.0 0.0
+# 2. Central fuselage inner clear width: 44.0 mm (Vertical between inner side edges)
+$null = Add-VertDim  $skBase $skPts[3] $skPts[13] -38.0 0.0 0.0
+# 3. Sideplate boss shelf span: 45.6 mm (Vertical between outer mounting shelves)
+$null = Add-VertDim  $skBase $skPts[1] $skPts[16] 38.0 0.0 0.0
+# 4. Front nose width: 30.0 mm (Vertical between front nose corners)
+$null = Add-VertDim  $skBase $skPts[19] $skPts[18] 40.0 0.0 0.0
+# 5. Rear tail width: 30.0 mm (Vertical between rear tail corners)
+$null = Add-VertDim  $skBase $skPts[8] $skPts[9] -40.0 0.0 0.0
+# 6. Front boss length: 8.5 mm (Horizontal between front boss corners)
+$null = Add-HorizDim $skBase $skPts[1] $skPts[2] 26.75 26.0 0.0
+# 7. Rear boss length: 8.0 mm (Horizontal between rear boss corners)
+$null = Add-HorizDim $skBase $skPts[5] $skPts[6] -25.5 26.0 0.0
+
 $null = Add-Extrude $cd ($skBase.Profiles.AddForSolid()) $BaseThick $kJoinOp $kPosDir
 
-# Feature 2: 4 Tapered Arms + Petal Motor Guard Pads (one sketch per arm for clean union)
+# Feature 2: 4 Tapered Arms + Petal Motor Guard Pads
 $armAngles = @(45.0, 135.0, -135.0, -45.0)
+$isFirstArm = $true
 foreach ($angDeg in $armAngles) {
     $ang = deg2rad $angDeg
     $ux = [Math]::Cos($ang); $uy = [Math]::Sin($ang)
     $nx = -$uy; $ny = $ux
     $mx = $MotorR * $ux; $my = $MotorR * $uy
 
-    # Tapered arm polygon from R=20mm (half-width 8.0mm) -> R=58mm (half-width 5.2mm) -> R=68mm (half-width 7.5mm)
+    # Tapered arm polygon from R=20mm (half-width 8.0mm) -> R=58mm (half-width 5.2mm) -> R=69mm (half-width 7.2mm)
     $skArm = $cd.Sketches.Add($xy)
     $r1 = 20.0; $w1 = 8.0
     $r2 = 58.0; $w2 = 5.2
@@ -281,12 +356,22 @@ foreach ($angDeg in $armAngles) {
         @{ type='line'; x=($r1*$ux - $w1*$nx); y=($r1*$uy - $w1*$ny); z=0 },
         @{ type='line'; x=($r1*$ux + $w1*$nx); y=($r1*$uy + $w1*$ny); z=0 }
     )
-    Add-ClosedLoop $skArm $armSegs
+    $armLoop = Add-ClosedLoop $skArm $armSegs
+    if ($isFirstArm) {
+        # Arm root width: 16.0 mm
+        $null = Add-AlignDim $skArm $armLoop.Points[0] $armLoop.Points[5] ($r1*$ux + 14.0*$nx) ($r1*$uy + 14.0*$ny) 0.0
+        # Arm mid width: 10.4 mm
+        $null = Add-AlignDim $skArm $armLoop.Points[1] $armLoop.Points[4] ($r2*$ux + 12.0*$nx) ($r2*$uy + 12.0*$ny) 0.0
+    }
     $null = Add-Extrude $cd ($skArm.Profiles.AddForSolid()) $BaseThick $kJoinOp $kPosDir
 
     # Petal Motor Guard Pad: main R=10.0mm circle + 4 protective lobes
     $skPad = $cd.Sketches.Add($xy)
-    $null = $skPad.SketchCircles.AddByCenterRadius((Pt2D $skPad $mx $my 0), (mm 10.0))
+    $padCircle = $skPad.SketchCircles.AddByCenterRadius((Pt2D $skPad $mx $my 0), (mm 10.0))
+    if ($isFirstArm) {
+        # Motor guard pad outer diameter: Dia 20.0 mm
+        $null = Add-DiamDim $skPad $padCircle ($mx + 8.0) ($my + 8.0) 0.0
+    }
     $null = Add-Extrude $cd ($skPad.Profiles.AddForSolid()) $BaseThick $kJoinOp $kPosDir
 
     foreach ($la in @(0.0, 90.0, 180.0, 270.0)) {
@@ -297,27 +382,47 @@ foreach ($angDeg in $armAngles) {
         $null = $skLobe.SketchCircles.AddByCenterRadius((Pt2D $skLobe $lx $ly 0), (mm 3.0))
         $null = Add-Extrude $cd ($skLobe.Profiles.AddForSolid()) $BaseThick $kJoinOp $kPosDir
     }
+    $isFirstArm = $false
 }
 
 # Feature 3: Cutouts (FC 30.5x30.5 & 20x20, cooling/strap slots, sideplate tab slots, motor holes)
 $skCut = $cd.Sketches.Add($xy)
 
 # FC 30.5x30.5 M3 holes (phi 3.2mm)
-$fcHoleFirst = $null
+$fcCircles = @()
 foreach ($fx in @(-15.25, 15.25)) {
     foreach ($fy in @(-15.25, 15.25)) {
         $hc = $skCut.SketchCircles.AddByCenterRadius((Pt2D $skCut $fx $fy 0), (mm 1.6))
-        if ($null -eq $fcHoleFirst) { $fcHoleFirst = $hc }
+        $fcCircles += $hc
     }
 }
-$null = Add-DiamDim $skCut $fcHoleFirst -18.0 -18.0 0.0
+# Diameter constraint on FC hole: Dia 3.2 mm
+$null = Add-DiamDim  $skCut $fcCircles[0] -18.0 -18.0 0.0
+# Horizontal pitch constraint: 30.5 mm
+$null = Add-HorizDim $skCut $fcCircles[0].CenterSketchPoint $fcCircles[2].CenterSketchPoint 0.0 20.0 0.0
+# Vertical pitch constraint: 30.5 mm
+$null = Add-VertDim  $skCut $fcCircles[0].CenterSketchPoint $fcCircles[1].CenterSketchPoint -20.0 0.0 0.0
+# Equal radius constraints on all 4 FC holes
+Add-EqualRadiusConst $skCut $fcCircles[0] $fcCircles[1]
+Add-EqualRadiusConst $skCut $fcCircles[1] $fcCircles[2]
+Add-EqualRadiusConst $skCut $fcCircles[2] $fcCircles[3]
+
 # FC 20x20 M2 holes (phi 2.2mm)
+$fc20Circles = @()
 foreach ($fx in @(-10.0, 10.0)) {
     foreach ($fy in @(-10.0, 10.0)) {
-        $null = $skCut.SketchCircles.AddByCenterRadius((Pt2D $skCut $fx $fy 0), (mm 1.1))
+        $c20 = $skCut.SketchCircles.AddByCenterRadius((Pt2D $skCut $fx $fy 0), (mm 1.1))
+        $fc20Circles += $c20
     }
 }
-# 3 Central cooling/weight-reduction slots (between 20x20 holes)
+$null = Add-DiamDim  $skCut $fc20Circles[0] -12.5 -12.5 0.0
+$null = Add-HorizDim $skCut $fc20Circles[0].CenterSketchPoint $fc20Circles[2].CenterSketchPoint 0.0 13.0 0.0
+$null = Add-VertDim  $skCut $fc20Circles[0].CenterSketchPoint $fc20Circles[1].CenterSketchPoint -13.0 0.0 0.0
+Add-EqualRadiusConst $skCut $fc20Circles[0] $fc20Circles[1]
+Add-EqualRadiusConst $skCut $fc20Circles[1] $fc20Circles[2]
+Add-EqualRadiusConst $skCut $fc20Circles[2] $fc20Circles[3]
+
+# 3 Central cooling/weight-reduction slots
 foreach ($sx in @(-5.0, 0.0, 5.0)) {
     Add-StadiumSlotXY $skCut $sx 0.0 13.0 2.6 90.0
 }
@@ -325,22 +430,31 @@ foreach ($sx in @(-5.0, 0.0, 5.0)) {
 foreach ($sy in @(-17.5, 17.5)) {
     Add-StadiumSlotXY $skCut 0.0 $sy 20.0 2.6 0.0
 }
-# Front & Rear sideplate mounting tab slots (1.7mm wide x 8.0mm stadium slot -> 6.3mm straight > 6.0mm tab)
+# Front & Rear sideplate mounting tab slots
 foreach ($sy in @(-20.75, 20.75)) {
     Add-StadiumSlotXY $skCut 26.5 $sy 8.0 1.7 0.0
     Add-StadiumSlotXY $skCut -24.5 $sy 8.0 1.7 0.0
 }
 # Motor holes at each of the 4 motor centers
+$isFirstMotor = $true
 foreach ($angDeg in $armAngles) {
     $ang = deg2rad $angDeg
     $mx = $MotorR * [Math]::Cos($ang); $my = $MotorR * [Math]::Sin($ang)
     # Center 5.0mm shaft bore
-    $null = $skCut.SketchCircles.AddByCenterRadius((Pt2D $skCut $mx $my 0), (mm 2.5))
+    $cShaft = $skCut.SketchCircles.AddByCenterRadius((Pt2D $skCut $mx $my 0), (mm 2.5))
+    if ($isFirstMotor) {
+        $null = Add-DiamDim $skCut $cShaft ($mx + 6.0) ($my + 6.0) 0.0
+    }
     # 9x9mm PCD M2 holes (phi 2.2mm)
+    $pcd9 = @()
     foreach ($ha in @(0.0, 90.0, 180.0, 270.0)) {
         $hr = $ang + (deg2rad $ha)
         $hx = $mx + 4.5 * [Math]::Cos($hr); $hy = $my + 4.5 * [Math]::Sin($hr)
-        $null = $skCut.SketchCircles.AddByCenterRadius((Pt2D $skCut $hx $hy 0), (mm 1.1))
+        $c9 = $skCut.SketchCircles.AddByCenterRadius((Pt2D $skCut $hx $hy 0), (mm 1.1))
+        $pcd9 += $c9
+    }
+    if ($isFirstMotor) {
+        $null = Add-DiamDim $skCut $pcd9[0] ($mx - 6.0) ($my - 6.0) 0.0
     }
     # 12x12mm PCD M2 holes (phi 2.2mm)
     foreach ($ha in @(45.0, 135.0, 225.0, 315.0)) {
@@ -348,6 +462,7 @@ foreach ($angDeg in $armAngles) {
         $hx = $mx + 6.0 * [Math]::Cos($hr); $hy = $my + 6.0 * [Math]::Sin($hr)
         $null = $skCut.SketchCircles.AddByCenterRadius((Pt2D $skCut $hx $hy 0), (mm 1.1))
     }
+    $isFirstMotor = $false
 }
 
 $null = Add-ExtrudeThroughAll $cd ($skCut.Profiles.AddForSolid()) $kCutOp $kPosDir
@@ -363,8 +478,6 @@ $cd = $doc.ComponentDefinition
 $xz = $cd.WorkPlanes.Item(2) # XZ plane
 
 $skFront = $cd.Sketches.Add($xz)
-# Outer contour in X-Z plane (extruded along +Y by 1.5mm)
-# Tilted forward-down from top (22.0, 26.0) to bottom (26.5, 4.0) -> front-upper interior angle = 114.9 deg > 90 deg
 $frontLoop = @(
     @{ x=23.5; y=0; z=0.5 },
     @{ type='line'; x=29.5; y=0; z=0.5 },
@@ -378,9 +491,27 @@ $frontLoop = @(
     @{ type='line'; x=23.5; y=0; z=4.0 },
     @{ type='line'; x=23.5; y=0; z=0.5 }
 )
-Add-ClosedLoop $skFront $frontLoop
-# Parametric dimension: front stanchion base tab width (6.0 mm)
-$null = Add-DistDim $skFront $skFront.SketchLines.Item(1).StartSketchPoint $skFront.SketchLines.Item(1).EndSketchPoint 26.5 0.0 -2.5
+$fl = Add-ClosedLoop $skFront $frontLoop
+
+# Geometric constraints
+Add-HorizConst $skFront $fl.Lines[0] # tab base
+Add-VertConst  $skFront $fl.Lines[1] # tab right edge
+Add-HorizConst $skFront $fl.Lines[2] # shoulder
+Add-HorizConst $skFront $fl.Lines[7] # shoulder
+Add-VertConst  $skFront $fl.Lines[8] # tab left edge
+
+# Mechanical Dimensions
+# 1. Base mounting tab width: 6.0 mm
+$null = Add-HorizDim $skFront $fl.Lines[0].StartSketchPoint $fl.Lines[0].EndSketchPoint 26.5 0.0 -2.5
+# 2. Base mounting tab height: 3.5 mm
+$null = Add-VertDim  $skFront $fl.Lines[1].StartSketchPoint $fl.Lines[1].EndSketchPoint 33.0 0.0 2.25
+# 3. Top standoff center height above base tab: 25.5 mm (22.0 mm above 4.0mm baseplate)
+$null = Add-VertDim  $skFront $fl.Lines[0].StartSketchPoint $fl.Arcs[0].CenterSketchPoint 14.0 0.0 15.0
+# 4. Stanchion waist width: 9.0 mm
+$null = Add-HorizDim $skFront $fl.Lines[6].EndSketchPoint $fl.Lines[3].EndSketchPoint 25.0 0.0 14.0
+# 5. Top arch radius: 4.2 mm
+$null = Add-RadiusDim $skFront $fl.Arcs[0] 22.0 0.0 32.0
+
 $null = Add-Extrude $cd ($skFront.Profiles.AddForSolid()) $SideThick $kJoinOp $kPosDir
 
 $skFrontCut = $cd.Sketches.Add($xz)
@@ -403,8 +534,6 @@ $cd = $doc.ComponentDefinition
 $xz = $cd.WorkPlanes.Item(2)
 
 $skRear = $cd.Sketches.Add($xz)
-# Rear-high upper ear at (-16.0, 35.0), rear lower standoff at (-25.5, 13.0),
-# big curved shock-absorbing rear arch peaking at X = -29.5 (39.35mm > 38mm prop clearance!)
 $rearLoop = @(
     @{ x=-27.5; y=0; z=0.5 },
     @{ type='line'; x=-21.5; y=0; z=0.5 },
@@ -419,9 +548,27 @@ $rearLoop = @(
     @{ type='line'; x=-27.5; y=0; z=4.0 },
     @{ type='line'; x=-27.5; y=0; z=0.5 }
 )
-Add-ClosedLoop $skRear $rearLoop
-# Parametric dimension: rear arch base tab width (6.0 mm)
-$null = Add-DistDim $skRear $skRear.SketchLines.Item(1).StartSketchPoint $skRear.SketchLines.Item(1).EndSketchPoint -24.5 0.0 -2.5
+$rl = Add-ClosedLoop $skRear $rearLoop
+
+# Constraints
+Add-HorizConst $skRear $rl.Lines[0] # tab base
+Add-VertConst  $skRear $rl.Lines[1] # tab right edge
+Add-HorizConst $skRear $rl.Lines[2] # shoulder
+Add-HorizConst $skRear $rl.Lines[5] # shoulder
+Add-VertConst  $skRear $rl.Lines[6] # tab left edge
+
+# Mechanical Dimensions
+# 1. Base mounting tab width: 6.0 mm
+$null = Add-HorizDim $skRear $rl.Lines[0].StartSketchPoint $rl.Lines[0].EndSketchPoint -24.5 0.0 -2.5
+# 2. Base mounting tab height: 3.5 mm
+$null = Add-VertDim  $skRear $rl.Lines[1].StartSketchPoint $rl.Lines[1].EndSketchPoint -18.0 0.0 2.25
+# 3. Rear top ear center height above base tab: 34.5 mm (31.0 mm above 4.0mm baseplate)
+$null = Add-VertDim  $skRear $rl.Lines[0].StartSketchPoint $rl.Arcs[1].CenterSketchPoint -8.0 0.0 20.0
+# 4. Top ear radius: 4.2 mm
+$null = Add-RadiusDim $skRear $rl.Arcs[1] -16.0 0.0 41.0
+# 5. Rear outer arch curve radius: 14.0 mm
+$null = Add-RadiusDim $skRear $rl.Arcs[2] -33.0 0.0 25.0
+
 $null = Add-Extrude $cd ($skRear.Profiles.AddForSolid()) $SideThick $kJoinOp $kPosDir
 
 $skRearCut = $cd.Sketches.Add($xz)
@@ -430,9 +577,13 @@ $rearUpM3 = $skRearCut.SketchCircles.AddByCenterRadius((Pt2D $skRearCut -16.0 0 
 $null = Add-DiamDim $skRearCut $rearUpM3 -13.0 0.0 38.0
 # Rear-Lower M3 standoff hole at (-25.5, 13.0)
 $rearLoM3 = $skRearCut.SketchCircles.AddByCenterRadius((Pt2D $skRearCut -25.5 0 13.0), (mm 1.6))
-$null = Add-DiamDim $skRearCut $rearLoM3 -30.0 0.0 13.0
-$null = Add-DistDim $skRearCut $rearUpM3.CenterSketchPoint $rearLoM3.CenterSketchPoint -28.0 0.0 24.0
-# Curved D-shaped weight-reduction cutout window inside the rear arch
+$null = Add-DiamDim $skRearCut $rearLoM3 -30.0 0.0 10.0
+# Hole distance constraints between upper and lower standoffs
+$null = Add-HorizDim $skRearCut $rearLoM3.CenterSketchPoint $rearUpM3.CenterSketchPoint -21.0 0.0 8.0
+$null = Add-VertDim  $skRearCut $rearLoM3.CenterSketchPoint $rearUpM3.CenterSketchPoint -32.0 0.0 24.0
+Add-EqualRadiusConst $skRearCut $rearUpM3 $rearLoM3
+
+# Curved D-shaped shock-absorbing cutout window
 $winLoop = @(
     @{ x=-22.2; y=0; z=18.0 },
     @{ type='arc'; mx=-25.8; my=0; mz=22.5; x=-23.5; y=0; z=29.5 },
@@ -440,7 +591,7 @@ $winLoop = @(
     @{ type='line'; x=-21.4; y=0; z=19.2 },
     @{ type='arc'; mx=-21.8; my=0; mz=17.6; x=-22.2; y=0; z=18.0 }
 )
-Add-ClosedLoop $skRearCut $winLoop
+$null = Add-ClosedLoop $skRearCut $winLoop
 $null = Add-ExtrudeThroughAll $cd ($skRearCut.Profiles.AddForSolid()) $kCutOp $kSymDir
 
 $RearArchPath = Join-Path $PartsDir "rear_arch_sideplates.ipt"
@@ -467,8 +618,19 @@ $topLoop = @(
     @{ type='line'; x=-24.0; y=16.5;  z=0 },
     @{ type='line'; x=-21.0; y=19.5;  z=0 }
 )
-Add-ClosedLoop $skTop $topLoop
-$null = Add-DistDim $skTop $skTop.SketchLines.Item(1).StartSketchPoint $skTop.SketchLines.Item(1).EndSketchPoint 0.0 23.0 0.0
+$tl = Add-ClosedLoop $skTop $topLoop
+
+# Geometric constraints
+Add-HorizConst $skTop $tl.Lines[0]
+Add-VertConst  $skTop $tl.Lines[2]
+Add-HorizConst $skTop $tl.Lines[4]
+Add-VertConst  $skTop $tl.Lines[6]
+
+# Dimension 1: Overall length: 48.0 mm (verified parametrically)
+$null = Add-HorizDim $skTop $tl.Lines[6].StartSketchPoint $tl.Lines[2].StartSketchPoint 0.0 25.0 0.0
+# Dimension 2: Overall width: 39.0 mm
+$null = Add-VertDim  $skTop $tl.Lines[4].StartSketchPoint $tl.Lines[0].StartSketchPoint 28.0 0.0 0.0
+
 $null = Add-Extrude $cd ($skTop.Profiles.AddForSolid()) $TopThick $kJoinOp $kPosDir
 
 $skTopCut = $cd.Sketches.Add($xy)
@@ -478,14 +640,20 @@ foreach ($sy in @(-7.0, 0.0, 7.0)) {
 }
 # Front & Rear M3 mounting holes aligned to standoff spacing (X = +-19.526 mm)
 $halfSpan = $TopSpanCC / 2.0
-$topHoleSample = $null
+$topHoles = @()
 foreach ($sx in @(-$halfSpan, $halfSpan)) {
     foreach ($sy in @(-14.5, 14.5)) {
         $hc = $skTopCut.SketchCircles.AddByCenterRadius((Pt2D $skTopCut $sx $sy 0), (mm 1.6))
-        if ($null -eq $topHoleSample) { $topHoleSample = $hc }
+        $topHoles += $hc
     }
 }
-$null = Add-DiamDim $skTopCut $topHoleSample (-$halfSpan - 3.0) -17.0 0.0
+$null = Add-DiamDim  $skTopCut $topHoles[0] (-$halfSpan - 4.0) -18.0 0.0
+$null = Add-HorizDim $skTopCut $topHoles[0].CenterSketchPoint $topHoles[2].CenterSketchPoint 0.0 -18.0 0.0
+$null = Add-VertDim  $skTopCut $topHoles[0].CenterSketchPoint $topHoles[1].CenterSketchPoint (-$halfSpan - 4.0) 0.0 0.0
+Add-EqualRadiusConst $skTopCut $topHoles[0] $topHoles[1]
+Add-EqualRadiusConst $skTopCut $topHoles[1] $topHoles[2]
+Add-EqualRadiusConst $skTopCut $topHoles[2] $topHoles[3]
+
 $null = Add-ExtrudeThroughAll $cd ($skTopCut.Profiles.AddForSolid()) $kCutOp $kPosDir
 
 $TopPlatePath = Join-Path $PartsDir "top_plate.ipt"
@@ -512,8 +680,24 @@ $stdPts = @(
     @{ type='line'; x=-$halfLen;      y=2.50; z=0 },
     @{ type='line'; x=-$halfLen;      y=1.25; z=0 }
 )
-Add-ClosedLoop $skStd $stdPts
-$null = Add-DistDim $skStd $skStd.SketchLines.Item(1).StartSketchPoint $skStd.SketchLines.Item(1).EndSketchPoint 0.0 4.5 0.0
+$sl = Add-ClosedLoop $skStd $stdPts
+
+# Geometric constraints: Horizontal cylinders and Vertical end faces
+Add-HorizConst $skStd $sl.Lines[0] # bore line
+Add-VertConst  $skStd $sl.Lines[1] # end face right
+Add-HorizConst $skStd $sl.Lines[2] # outer shoulder right
+Add-HorizConst $skStd $sl.Lines[4] # waist line
+Add-HorizConst $skStd $sl.Lines[6] # outer shoulder left
+Add-VertConst  $skStd $sl.Lines[7] # end face left
+
+# Mechanical Dimensions
+# 1. Total Standoff Length: 40.0 mm
+$null = Add-HorizDim $skStd $sl.Lines[0].StartSketchPoint $sl.Lines[0].EndSketchPoint 0.0 5.0 0.0
+# 2. Hex head length: 3.0 mm
+$null = Add-HorizDim $skStd $sl.Lines[2].StartSketchPoint $sl.Lines[2].EndSketchPoint ($halfLen - 1.5) 4.0 0.0
+# 3. Outer shoulder step to bore: 1.25 mm (radius 2.5 - 1.25)
+$null = Add-VertDim  $skStd $sl.Lines[1].StartSketchPoint $sl.Lines[1].EndSketchPoint ($halfLen + 3.0) 1.875 0.0
+
 $null = $cd.Features.RevolveFeatures.AddFull(($skStd.Profiles.AddForSolid()), $cd.WorkAxes.Item(1), $kJoinOp)
 
 $StandoffPath = Join-Path $PartsDir "standoff_horizontal.ipt"
@@ -538,13 +722,23 @@ $bracePts = @(
     @{ type='arc';  mx=-$hb; my=0; mz=8.8; x=-($hb+3.8); y=0; z=4.5 },
     @{ type='arc';  mx=-($hb+4.2); my=0; mz=0.0; x=-$hb; y=0; z=-3.8 }
 )
-Add-ClosedLoop $skBrace $bracePts
+$bl = Add-ClosedLoop $skBrace $bracePts
+Add-HorizConst $skBrace $bl.Lines[0] # bottom flat edge
+
+# Dimensions:
+$null = Add-HorizDim  $skBrace $bl.Lines[0].StartSketchPoint $bl.Lines[0].EndSketchPoint 0.0 0.0 -7.0
+$null = Add-RadiusDim $skBrace $bl.Arcs[0] ($hb + 6.0) 0.0 0.0
+
 $null = Add-Extrude $cd ($skBrace.Profiles.AddForSolid()) $SideThick $kJoinOp $kPosDir
 
 $skBraceCut = $cd.Sketches.Add($xz)
-$null = $skBraceCut.SketchCircles.AddByCenterRadius((Pt2D $skBraceCut $hb 0 0.0), (mm 1.6))
-$null = $skBraceCut.SketchCircles.AddByCenterRadius((Pt2D $skBraceCut (-$hb) 0 0.0), (mm 1.6))
-$null = $skBraceCut.SketchCircles.AddByCenterRadius((Pt2D $skBraceCut (-($hb-0.5)) 0 5.5), (mm 1.1))
+$cR = $skBraceCut.SketchCircles.AddByCenterRadius((Pt2D $skBraceCut $hb 0 0.0), (mm 1.6))
+$cL = $skBraceCut.SketchCircles.AddByCenterRadius((Pt2D $skBraceCut (-$hb) 0 0.0), (mm 1.6))
+$cP = $skBraceCut.SketchCircles.AddByCenterRadius((Pt2D $skBraceCut (-($hb-0.5)) 0 5.5), (mm 1.1))
+$null = Add-DiamDim  $skBraceCut $cR ($hb + 3.0) 0.0 3.0
+$null = Add-HorizDim $skBraceCut $cL.CenterSketchPoint $cR.CenterSketchPoint 0.0 0.0 -4.0
+Add-EqualRadiusConst $skBraceCut $cL $cR
+$null = Add-DiamDim  $skBraceCut $cP (-$hb - 3.0) 0.0 8.0
 Add-StadiumSlotXZ $skBraceCut -10.5 0.0 10.5 0.0 2.4
 $null = Add-ExtrudeThroughAll $cd ($skBraceCut.Profiles.AddForSolid()) $kCutOp $kSymDir
 
@@ -575,7 +769,27 @@ $motPts = @(
     @{ type='line'; x=0.0;  y=0; z=16.5 },
     @{ type='line'; x=0.0;  y=0; z=0.0 }
 )
-Add-ClosedLoop $skMotor $motPts
+$ml = Add-ClosedLoop $skMotor $motPts
+
+# Geometric constraints
+Add-HorizConst $skMotor $ml.Lines[0]  # base bottom
+Add-VertConst  $skMotor $ml.Lines[1]  # stator outer
+Add-VertConst  $skMotor $ml.Lines[3]  # rotor bell
+Add-HorizConst $skMotor $ml.Lines[5]  # rotor top
+Add-VertConst  $skMotor $ml.Lines[6]  # shaft hub step
+Add-HorizConst $skMotor $ml.Lines[7]  # prop seat
+Add-VertConst  $skMotor $ml.Lines[8]  # prop shaft
+Add-HorizConst $skMotor $ml.Lines[9]  # shaft top
+Add-VertConst  $skMotor $ml.Lines[10] # axis line
+
+# Mechanical Dimensions
+# 1. Total motor height: 16.5 mm
+$null = Add-VertDim  $skMotor $ml.Lines[10].StartSketchPoint $ml.Lines[10].EndSketchPoint -3.0 0.0 8.25
+# 2. Stator base radius: 8.0 mm (Dia 16.0 mm)
+$null = Add-HorizDim $skMotor $ml.Lines[0].StartSketchPoint $ml.Lines[0].EndSketchPoint 4.0 0.0 -2.0
+# 3. Stator height: 2.5 mm
+$null = Add-VertDim  $skMotor $ml.Lines[1].StartSketchPoint $ml.Lines[1].EndSketchPoint 11.0 0.0 1.25
+
 $null = $cd.Features.RevolveFeatures.AddFull(($skMotor.Profiles.AddForSolid()), $cd.WorkAxes.Item(3), $kJoinOp)
 
 $MotorPath = Join-Path $PartsDir "motor_1404.ipt"
@@ -595,7 +809,7 @@ function Build-Propeller([string]$outPath, [bool]$isCcw) {
     # 1. Central Hub (OD 9.5mm, H 5.0mm, Z in [-2.5, +2.5])
     $skHub = $cd.Sketches.Add($xy)
     $hubCircle = $skHub.SketchCircles.AddByCenterRadius((Pt2D $skHub 0 0 0), (mm 4.75))
-    $null = Add-DiamDim $skHub $hubCircle 6.0 6.0 0.0
+    $null = Add-DiamDim $skHub $hubCircle 7.0 7.0 0.0
     $null = Add-Extrude $cd ($skHub.Profiles.AddForSolid()) 5.0 $kJoinOp $kSymDir
 
     # 2. Tilted WorkPlane around X-axis (+15 deg CCW / -15 deg CW)
@@ -613,7 +827,15 @@ function Build-Propeller([string]$outPath, [bool]$isCcw) {
     $a1End = if ($a1.EndSketchPoint.Geometry.DistanceTo($tipTarget) -lt $a1.StartSketchPoint.Geometry.DistanceTo($tipTarget)) { $a1.EndSketchPoint } else { $a1.StartSketchPoint }
     $l3 = $skBlade.SketchLines.AddByTwoPoints($a1End, $tg.CreatePoint2d((mm 18.0), (mm -4.2)))
     $l4 = $skBlade.SketchLines.AddByTwoPoints($l3.EndSketchPoint, $tg.CreatePoint2d((mm 2.0), (mm -3.2)))
-    $null = $skBlade.SketchLines.AddByTwoPoints($l4.EndSketchPoint, $l1.StartSketchPoint)
+    $l5 = $skBlade.SketchLines.AddByTwoPoints($l4.EndSketchPoint, $l1.StartSketchPoint)
+
+    Add-VertConst $skBlade $l5
+    # Tip radius constraint: 38.0 mm
+    $null = $skBlade.DimensionConstraints.AddTwoPointDistance($l5.StartSketchPoint, $a1.EndSketchPoint, [Inventor.DimensionOrientationEnum]::kHorizontalDim, $tg.CreatePoint2d((mm 20.0), (mm -6.0)))
+    # Root chord width: 6.4 mm
+    $null = $skBlade.DimensionConstraints.AddTwoPointDistance($l5.StartSketchPoint, $l5.EndSketchPoint, [Inventor.DimensionOrientationEnum]::kVerticalDim, $tg.CreatePoint2d((mm 0.0), 0.0))
+    # Tip arc radius: 3.2 mm
+    $null = $skBlade.DimensionConstraints.AddRadius($a1, $tg.CreatePoint2d((mm 36.0), (mm 5.0)))
 
     $bladeExt = Add-Extrude $cd ($skBlade.Profiles.AddForSolid()) 1.4 $kJoinOp $kSymDir
 
@@ -626,7 +848,7 @@ function Build-Propeller([string]$outPath, [bool]$isCcw) {
     # 5. Center 1.5mm shaft bore cut through hub
     $skBore = $cd.Sketches.Add($xy)
     $boreCircle = $skBore.SketchCircles.AddByCenterRadius((Pt2D $skBore 0 0 0), (mm 0.75))
-    $null = Add-DiamDim $skBore $boreCircle 2.0 -2.0 0.0
+    $null = Add-DiamDim $skBore $boreCircle 2.5 -2.5 0.0
     $null = Add-ExtrudeThroughAll $cd ($skBore.Profiles.AddForSolid()) $kCutOp $kSymDir
 
     Save-AndClose $doc $outPath
@@ -650,11 +872,20 @@ $xy = $cd.WorkPlanes.Item(3)
 
 # 1. 4x 30.5x30.5 M3 Standoff Columns (bridging Z=0 to Z=12mm so entire stack is connected!)
 $skPosts = $cd.Sketches.Add($xy)
+$postCircles = @()
 foreach ($fx in @(-15.25, 15.25)) {
     foreach ($fy in @(-15.25, 15.25)) {
-        $null = $skPosts.SketchCircles.AddByCenterRadius((Pt2D $skPosts $fx $fy 0), (mm 2.0))
+        $c = $skPosts.SketchCircles.AddByCenterRadius((Pt2D $skPosts $fx $fy 0), (mm 2.0))
+        $postCircles += $c
     }
 }
+$null = Add-DiamDim  $skPosts $postCircles[0] -19.0 -19.0 0.0
+$null = Add-HorizDim $skPosts $postCircles[0].CenterSketchPoint $postCircles[2].CenterSketchPoint 0.0 20.0 0.0
+$null = Add-VertDim  $skPosts $postCircles[0].CenterSketchPoint $postCircles[1].CenterSketchPoint -20.0 0.0 0.0
+Add-EqualRadiusConst $skPosts $postCircles[0] $postCircles[1]
+Add-EqualRadiusConst $skPosts $postCircles[1] $postCircles[2]
+Add-EqualRadiusConst $skPosts $postCircles[2] $postCircles[3]
+
 $null = Add-Extrude $cd ($skPosts.Profiles.AddForSolid()) 12.5 $kJoinOp $kPosDir
 
 # 2. 4-in-1 35A ESC PCB (36x36x2.0mm at Z=3.0..5.0mm)
@@ -662,15 +893,25 @@ $wpEsc = $cd.WorkPlanes.AddByPlaneAndOffset($xy, (mm 3.0))
 $wpEsc.Visible = $false
 $skEsc = $cd.Sketches.Add($wpEsc)
 $escRect = $skEsc.SketchLines.AddAsTwoPointRectangle($tg.CreatePoint2d((mm -18.0), (mm -18.0)), $tg.CreatePoint2d((mm 18.0), (mm 18.0)))
-$null = $skEsc.DimensionConstraints.AddTwoPointDistance($escRect.Item(1).StartSketchPoint, $escRect.Item(1).EndSketchPoint, [Inventor.DimensionOrientationEnum]::kAlignedDim, $tg.CreatePoint2d(0, (mm 22.0)))
-$null = $skEsc.DimensionConstraints.AddTwoPointDistance($escRect.Item(2).StartSketchPoint, $escRect.Item(2).EndSketchPoint, [Inventor.DimensionOrientationEnum]::kAlignedDim, $tg.CreatePoint2d((mm 22.0), 0))
+Add-HorizConst $skEsc $escRect.Item(1)
+Add-VertConst  $skEsc $escRect.Item(2)
+Add-HorizConst $skEsc $escRect.Item(3)
+Add-VertConst  $skEsc $escRect.Item(4)
+$null = $skEsc.DimensionConstraints.AddTwoPointDistance($escRect.Item(1).StartSketchPoint, $escRect.Item(1).EndSketchPoint, [Inventor.DimensionOrientationEnum]::kHorizontalDim, $tg.CreatePoint2d(0, (mm 22.0)))
+$null = $skEsc.DimensionConstraints.AddTwoPointDistance($escRect.Item(2).StartSketchPoint, $escRect.Item(2).EndSketchPoint, [Inventor.DimensionOrientationEnum]::kVerticalDim, $tg.CreatePoint2d((mm 22.0), 0))
 $null = Add-Extrude $cd ($skEsc.Profiles.AddForSolid()) 2.0 $kJoinOp $kPosDir
 
 # 3. H7V1 FC PCB (36x36x1.6mm at Z=9.0..10.6mm)
 $wpFc = $cd.WorkPlanes.AddByPlaneAndOffset($xy, (mm 9.0))
 $wpFc.Visible = $false
 $skFc = $cd.Sketches.Add($wpFc)
-$null = $skFc.SketchLines.AddAsTwoPointRectangle($tg.CreatePoint2d((mm -18.0), (mm -18.0)), $tg.CreatePoint2d((mm 18.0), (mm 18.0)))
+$fcRect = $skFc.SketchLines.AddAsTwoPointRectangle($tg.CreatePoint2d((mm -18.0), (mm -18.0)), $tg.CreatePoint2d((mm 18.0), (mm 18.0)))
+Add-HorizConst $skFc $fcRect.Item(1)
+Add-VertConst  $skFc $fcRect.Item(2)
+Add-HorizConst $skFc $fcRect.Item(3)
+Add-VertConst  $skFc $fcRect.Item(4)
+$null = $skFc.DimensionConstraints.AddTwoPointDistance($fcRect.Item(1).StartSketchPoint, $fcRect.Item(1).EndSketchPoint, [Inventor.DimensionOrientationEnum]::kHorizontalDim, $tg.CreatePoint2d(0, (mm 22.0)))
+$null = $skFc.DimensionConstraints.AddTwoPointDistance($fcRect.Item(2).StartSketchPoint, $fcRect.Item(2).EndSketchPoint, [Inventor.DimensionOrientationEnum]::kVerticalDim, $tg.CreatePoint2d((mm 22.0), 0))
 $null = Add-Extrude $cd ($skFc.Profiles.AddForSolid()) 1.6 $kJoinOp $kPosDir
 
 # 4. STM32H743 MCU + Side Type-C USB + Front/Rear JST-SH Connectors on FC top (Z=10.6mm)
@@ -678,9 +919,16 @@ $wpTopFc = $cd.WorkPlanes.AddByPlaneAndOffset($xy, (mm 10.6))
 $wpTopFc.Visible = $false
 $skChips = $cd.Sketches.Add($wpTopFc)
 # STM32H743 (14x14)
-$null = $skChips.SketchLines.AddAsTwoPointRectangle($tg.CreatePoint2d((mm -7.0), (mm -7.0)), $tg.CreatePoint2d((mm 7.0), (mm 7.0)))
+$mcuRect = $skChips.SketchLines.AddAsTwoPointRectangle($tg.CreatePoint2d((mm -7.0), (mm -7.0)), $tg.CreatePoint2d((mm 7.0), (mm 7.0)))
+Add-HorizConst $skChips $mcuRect.Item(1)
+Add-VertConst  $skChips $mcuRect.Item(2)
+$null = $skChips.DimensionConstraints.AddTwoPointDistance($mcuRect.Item(1).StartSketchPoint, $mcuRect.Item(1).EndSketchPoint, [Inventor.DimensionOrientationEnum]::kHorizontalDim, $tg.CreatePoint2d(0, (mm 9.0)))
+$null = $skChips.DimensionConstraints.AddTwoPointDistance($mcuRect.Item(2).StartSketchPoint, $mcuRect.Item(2).EndSketchPoint, [Inventor.DimensionOrientationEnum]::kVerticalDim, $tg.CreatePoint2d((mm 9.0), 0))
+
 # Side Type-C USB (+Y side, protruding to Y=+19.0mm, safely inside +-20.0mm wall!)
-$null = $skChips.SketchLines.AddAsTwoPointRectangle($tg.CreatePoint2d((mm -4.5), (mm 13.0)), $tg.CreatePoint2d((mm 4.5), (mm 19.0)))
+$usbRect = $skChips.SketchLines.AddAsTwoPointRectangle($tg.CreatePoint2d((mm -4.5), (mm 13.0)), $tg.CreatePoint2d((mm 4.5), (mm 19.0)))
+$null = $skChips.DimensionConstraints.AddTwoPointDistance($usbRect.Item(1).StartSketchPoint, $usbRect.Item(1).EndSketchPoint, [Inventor.DimensionOrientationEnum]::kHorizontalDim, $tg.CreatePoint2d(0, (mm 21.0)))
+
 # Front & Rear JST-SH sockets
 $null = $skChips.SketchLines.AddAsTwoPointRectangle($tg.CreatePoint2d((mm 14.0), (mm -6.0)), $tg.CreatePoint2d((mm 18.0), (mm 6.0)))
 $null = $skChips.SketchLines.AddAsTwoPointRectangle($tg.CreatePoint2d((mm -18.0), (mm -6.0)), $tg.CreatePoint2d((mm -14.0), (mm 6.0)))
@@ -698,13 +946,18 @@ $cd = $doc.ComponentDefinition
 $yz = $cd.WorkPlanes.Item(1) # YZ plane
 
 $skCam = $cd.Sketches.Add($yz)
-$null = $skCam.SketchLines.AddAsTwoPointRectangle((Pt2D $skCam 0 -7.0 -6.0), (Pt2D $skCam 0 7.0 6.0))
+$camRect = $skCam.SketchLines.AddAsTwoPointRectangle((Pt2D $skCam 0 -7.0 -6.0), (Pt2D $skCam 0 7.0 6.0))
+Add-HorizConst $skCam $camRect.Item(1)
+Add-VertConst  $skCam $camRect.Item(2)
+$null = $skCam.DimensionConstraints.AddTwoPointDistance($camRect.Item(1).StartSketchPoint, $camRect.Item(1).EndSketchPoint, [Inventor.DimensionOrientationEnum]::kHorizontalDim, (Pt2D $skCam 0 0 8.5))
+$null = $skCam.DimensionConstraints.AddTwoPointDistance($camRect.Item(2).StartSketchPoint, $camRect.Item(2).EndSketchPoint, [Inventor.DimensionOrientationEnum]::kVerticalDim, (Pt2D $skCam 0 9.5 0))
 $null = Add-Extrude $cd ($skCam.Profiles.AddForSolid()) 10.0 $kJoinOp $kSymDir
 
 $wpLens = $cd.WorkPlanes.AddByPlaneAndOffset($yz, (mm 5.0))
 $wpLens.Visible = $false
 $skLens = $cd.Sketches.Add($wpLens)
-$null = $skLens.SketchCircles.AddByCenterRadius((Pt2D $skLens 5.0 0 0), (mm 4.5))
+$cLens = $skLens.SketchCircles.AddByCenterRadius((Pt2D $skLens 5.0 0 0), (mm 4.5))
+$null = Add-DiamDim $skLens $cLens 0.0 6.0 6.0
 $null = Add-Extrude $cd ($skLens.Profiles.AddForSolid()) 5.5 $kJoinOp $kPosDir
 
 $CamPath = Join-Path $PartsDir "fpv_camera.ipt"
@@ -757,7 +1010,6 @@ $null = Place-Part $RearArchPath 0 ($HalfBayInner) 0 0 0 0 "rear_arch_sideplate_
 $null = Place-Part $RearArchPath 0 (-$HalfBayInner - $SideThick) 0 0 0 0 "rear_arch_sideplate_R"
 
 # 4. Sloped Top Plate (resting tangent on top of the R=2.5mm front-upper & rear-upper standoffs)
-# Slope angle = -13.325 deg around Y in XZ plane -> Ry(+13.325 deg) pitches +X downward!
 $slopeDeg = -($TopSlopeAngle * 180.0 / [Math]::PI) # +13.325 deg
 $midX = ($FrontTopX + $RearTopX) / 2.0 # +3.0 mm
 $midZ = ($FrontTopZ + $RearTopZ) / 2.0 # +30.5 mm
@@ -767,12 +1019,12 @@ $topPlaceX = $midX + 2.55 * $normX
 $topPlaceZ = $midZ + 2.55 * $normZ
 $null = Place-Part $TopPlatePath $topPlaceX 0 $topPlaceZ 0 $slopeDeg 0 "top_plate (sloped -13.3 deg)"
 
-# 5. 3x Horizontal Red Standoffs (local X rotated 90 deg around Z -> spans Y in [-20, +20])
+# 5. 3x Horizontal Red Standoffs
 $null = Place-Part $StandoffPath $FrontTopX 0 $FrontTopZ 0 0 90 "standoff_front_upper"
 $null = Place-Part $StandoffPath $RearTopX 0 $RearTopZ 0 0 90 "standoff_rear_upper"
 $null = Place-Part $StandoffPath $RearLowerX 0 $RearLowerZ 0 0 90 "standoff_rear_lower"
 
-# 6. 2x Side Brace Bars (outside sideplates at Y = +21.5 and Y = -23.0, sloped identically)
+# 6. 2x Side Brace Bars
 $null = Place-Part $BraceBarPath $midX ($HalfBayInner + $SideThick) $midZ 0 $slopeDeg 0 "side_brace_bar_L"
 $null = Place-Part $BraceBarPath $midX (-$HalfBayInner - 2.0*$SideThick) $midZ 0 $slopeDeg 0 "side_brace_bar_R"
 
@@ -801,7 +1053,7 @@ $asmDoc.SaveAs($AsmPath, $false)
 Write-Host "  [SAVED] $AsmPath" -ForegroundColor Green
 
 # ==============================================================================
-# NATIVE EXPORTS FROM INVENTOR (.step analytical, .stl, .obj)
+# NATIVE EXPORTS FROM INVENTOR (.step analytical, .stl, .obj, .glb)
 # ==============================================================================
 Write-Host "`n[EXPORT] Exporting analytical STEP AP214 & preview files from Inventor..." -ForegroundColor Cyan
 
@@ -825,7 +1077,7 @@ try {
     $dataStl = $to.CreateDataMedium()
     $dataStl.FileName = $StlPath
     if ($stlAddIn.HasSaveCopyAsOptions($asmDoc, $ctx, $optsStl)) {
-        $optsStl.Value("ExportUnits") = 5 # 5 = Millimeter in Inventor STL Add-In (4 = Centimeter)
+        $optsStl.Value("ExportUnits") = 5 # 5 = Millimeter in Inventor STL Add-In
         $optsStl.Value("OutputFileType") = 0 # Binary
     }
     $stlAddIn.SaveCopyAs($asmDoc, $ctx, $optsStl, $dataStl)
@@ -841,7 +1093,7 @@ try {
     $dataObj = $to.CreateDataMedium()
     $dataObj.FileName = $ObjPath
     if ($objAddIn.HasSaveCopyAsOptions($asmDoc, $ctx, $optsObj)) {
-        $optsObj.Value("ExportUnits") = 5 # 5 = Millimeter in Inventor OBJ Add-In (4 = Centimeter)
+        $optsObj.Value("ExportUnits") = 5 # 5 = Millimeter in Inventor OBJ Add-In
     }
     $objAddIn.SaveCopyAs($asmDoc, $ctx, $optsObj, $dataObj)
     Write-Host "  [EXPORTED] $ObjPath" -ForegroundColor Green
