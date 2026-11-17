@@ -80,8 +80,9 @@ BATT_VOLT_MULT,10.1   # 官方標準分壓倍率 (可用三用電錶量測實機
 
 當您手邊**只有翔大 H7V1 飛控板本體**（尚未接上電調、馬達、電池、GPS 或外接羅盤）時，即可透過一條 **USB Type-C 傳輸線**完成完整的韌體燒錄、感測器校準、桌面調參以及 ROS 2 雙向 MAVLink 聯調。
 
-桌面捷徑提示：Mission Planner 捷徑已放置於桌面：
-`C:\Users\TUF Gaming\Desktop\Mission Planner.lnk`（指向本機安裝目錄）。
+桌面捷徑提示：Mission Planner 捷徑已放置並同步至實際桌面：
+• 實際使用者桌面：`C:\Users\TUF Gaming\OneDrive - 國立中央大學\桌面\Mission Planner.lnk`  
+• 本機標準目錄：`C:\Users\TUF Gaming\Desktop\Mission Planner.lnk`
 
 ---
 

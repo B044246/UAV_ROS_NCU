@@ -45,8 +45,9 @@
 
 當您目前**手邊只有一張翔大 H7V1 飛控裸板**（尚未焊接馬達、電調、未接電池、無外接 GPS / 外接羅盤）：
 
-> 🖥️ **桌面捷徑提示**：Mission Planner 捷徑已放置於桌面：  
-> `C:\Users\TUF Gaming\Desktop\Mission Planner.lnk`
+> 🖥️ **桌面捷徑提示**：Mission Planner 捷徑已放置並同步至實際桌面：  
+> • 實際使用者桌面：`C:\Users\TUF Gaming\OneDrive - 國立中央大學\桌面\Mission Planner.lnk`  
+> • 本機標準目錄：`C:\Users\TUF Gaming\Desktop\Mission Planner.lnk`
 
 ```
 [模式 1：直連 Windows COM 埠]

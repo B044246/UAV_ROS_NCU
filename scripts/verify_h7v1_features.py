@@ -172,28 +172,32 @@ def test_bridge_topics_and_gcs_forward():
     print("  [PASS] IMU、姿態、馬達 PWM、GCS UDP 雙向透傳與 Launch 檔完整配置全部就緒")
 
 def test_bareboard_param_profile():
-    print("\n=== [Test 6] 驗證 H7V1 桌面裸板參數檔 (h7v1_bareboard_bench.param) 配置 ===")
-    param_path = 'src/ardupilot_drone_core/config/h7v1_bareboard_bench.param'
-    assert os.path.isfile(param_path), f"Missing {param_path}"
+    print("\n=== [Test 6] 驗證 H7V1 桌面裸板參數檔 (h7v1_bareboard_bench.param 與 h7v1_serial_params.param) 配置 ===")
+    param_files = [
+        'src/ardupilot_drone_core/config/h7v1_bareboard_bench.param',
+        'src/ardupilot_drone_core/config/h7v1_serial_params.param'
+    ]
 
-    params = {}
-    with open(param_path, 'r', encoding='utf-8') as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith('#'):
-                continue
-            parts = line.split(',')
-            if len(parts) >= 2:
-                params[parts[0].strip()] = parts[1].strip()
+    for param_path in param_files:
+        assert os.path.isfile(param_path), f"Missing {param_path}"
+        params = {}
+        with open(param_path, 'r', encoding='utf-8') as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith('#'):
+                    continue
+                parts = line.split(',')
+                if len(parts) >= 2:
+                    params[parts[0].strip()] = parts[1].strip()
 
-    assert params.get('COMPASS_ENABLE') == '0', "COMPASS_ENABLE must be 0 for bare board without compass"
-    assert params.get('ARMING_CHECK') == '0', "ARMING_CHECK must be 0 for bench desktop testing"
-    assert params.get('FS_THR_ENABLE') == '0', "FS_THR_ENABLE must be 0 for bare board without RC receiver"
-    assert params.get('SERIAL0_PROTOCOL') == '2', "SERIAL0_PROTOCOL must be 2 (MAVLink2)"
-    assert params.get('SERIAL1_PROTOCOL') == '2', "SERIAL1_PROTOCOL must be 2 (MAVLink2)"
-    assert params.get('SERIAL1_BAUD') == '921', "SERIAL1_BAUD must be 921 (921600 bps)"
-    assert params.get('FRAME_TYPE') == '12', "FRAME_TYPE must be 12 (Betaflight X)"
-    print("  [PASS] H7V1 裸板專用參數 (COMPASS_ENABLE=0, ARMING_CHECK=0, SERIAL0/1 MAVLink2) 驗證完整通過")
+        assert params.get('COMPASS_ENABLE') == '0', f"COMPASS_ENABLE must be 0 for bare board in {param_path}"
+        assert params.get('ARMING_CHECK') == '0', f"ARMING_CHECK must be 0 for bench desktop testing in {param_path}"
+        assert params.get('FS_THR_ENABLE') == '0', f"FS_THR_ENABLE must be 0 for bare board without RC receiver in {param_path}"
+        assert params.get('SERIAL0_PROTOCOL') == '2', f"SERIAL0_PROTOCOL must be 2 (MAVLink2) in {param_path}"
+        assert params.get('SERIAL1_PROTOCOL') == '2', f"SERIAL1_PROTOCOL must be 2 (MAVLink2) in {param_path}"
+        assert params.get('SERIAL1_BAUD') == '921', f"SERIAL1_BAUD must be 921 (921600 bps) in {param_path}"
+        assert params.get('FRAME_TYPE') == '12', f"FRAME_TYPE must be 12 (Betaflight X) in {param_path}"
+        print(f"  [PASS] {os.path.basename(param_path)} 裸板專用參數 (COMPASS_ENABLE=0, ARMING_CHECK=0, SERIAL0/1 MAVLink2) 驗證通過")
 
 if __name__ == '__main__':
     test_ast()

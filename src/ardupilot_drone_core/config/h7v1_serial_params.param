@@ -63,8 +63,28 @@ SR0_RAW_SENS,20
 SR0_EXT_STAT,10
 SR0_RC_CHAN,20
 
-# 5. 安全保護與導航基本參數 (Safety & Guided Navigation)
-FS_THR_ENABLE,1
-FS_GCS_ENABLE,1
-DISARM_DELAY,5
+# 5. 桌面裸板安全測試與導航基本參數 (Bench Safety & Guided Navigation)
+# 說明：針對使用者手邊僅有單張 H7V1 裸板（無 GPS、無外接羅盤、無電調馬達與電池）：
+# - H7V1 僅板載 BMI270 (IMU) 與 BMP280 (氣壓計)，無板載磁羅盤。設為 0 避免 PreArm 羅盤紅字警報。
+#   日後外接 GPS/羅盤模組到貨安裝後，請設回 COMPASS_ENABLE=1 / COMPASS_USE=1 並進行校準。
+COMPASS_ENABLE,0
+COMPASS_USE,0
+COMPASS_USE2,0
+COMPASS_USE3,0
+
+# - 桌面無槳裸板測試：關閉起飛前檢查閘門 (ARMING_CHECK=0)，允許桌面進行解鎖與 PWM 輸出驗證。
+#   【注意】實機裝上螺旋槳進行真機試飛前，務必將 ARMING_CHECK 設回 1 (全項安全檢查)！
+ARMING_CHECK,0
+
+# - 關閉遙控接收機與地面站失控保護，避免在未接 RC 接收機或斷線時誤觸發失控保護返航
+FS_THR_ENABLE,0
+FS_GCS_ENABLE,0
+BRD_SAFETYENABLE,0
+AHRS_GPS_USE,0
+DISARM_DELAY,0
+
+# - 關閉電池低電壓保護，避免 USB 5V 弱電供電時被誤判為低電壓強制返航
+BATT_FS_LOW_ACT,0
+BATT_FS_CRT_ACT,0
+
 
