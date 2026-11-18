@@ -14,15 +14,26 @@ echo -e "\n\033[1;32m[1/3] 檢查當前系統串口裝置...\033[0m"
 SERIAL_DEVS=$(ls /dev/ttyACM* /dev/ttyUSB* 2>/dev/null || true)
 
 if [ -z "$SERIAL_DEVS" ]; then
+    echo -e "  \033[1;33mℹ️ 尚未偵測到硬體直通 /dev/ttyACM*，正在啟動免 usbipd 虛擬串口橋接守護程序...\033[0m"
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    if [ -f "$SCRIPT_DIR/h7v1_com_udp_bridge.py" ]; then
+        sudo pkill -f "[h]7v1_com_udp_bridge.py" 2>/dev/null || pkill -f "[h]7v1_com_udp_bridge.py" 2>/dev/null || true
+        nohup sudo python3 "$SCRIPT_DIR/h7v1_com_udp_bridge.py" --wsl-pty </dev/null >/tmp/h7v1_wsl_pty.log 2>&1 &
+        sleep 1
+        SERIAL_DEVS=$(ls /dev/ttyACM* /dev/ttyUSB* 2>/dev/null || true)
+    fi
+fi
+
+if [ -z "$SERIAL_DEVS" ]; then
     echo -e "  \033[1;31m⚠️ 尚未偵測到任何 /dev/ttyACM* 或 /dev/ttyUSB* 裝置！\033[0m"
     echo -e "  提示："
-    echo -e "  • 若在 Windows + WSL2/Docker 環境，請在 Windows 主機使用 usbipd 透傳設備："
-    echo -e "    \033[1;36musbipd attach --wsl --busid <BUSID>\033[0m"
-    echo -e "  • 若使用機載電腦 (樹莓派/Jetson)，請檢查 Type-C 數據線或 TELEM 杜邦線是否牢固接妥。"
+    echo -e "  • 若在 Windows + WSL2 環境，請在 Windows 執行："
+    echo -e "    \033[1;36mpython scripts\\h7v1_com_udp_bridge.py --port COM3\033[0m"
+    echo -e "  • 或使用 usbipd 透傳設備：\033[1;36musbipd attach --wsl --busid <BUSID>\033[0m"
 else
     echo -e "  \033[1;32m✅ 偵測到以下可用串口：\033[0m"
     for dev in $SERIAL_DEVS; do
-        echo -e "    👉 $dev"
+        echo -e "    👉 $dev ($(readlink -f "$dev"))"
     done
 fi
 

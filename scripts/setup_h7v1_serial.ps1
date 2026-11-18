@@ -16,15 +16,18 @@ if ($comPorts) {
     Write-Host "  ⚠️ 尚未偵測到標準 Win32 序列埠，檢查 USB 設備清單..." -ForegroundColor Gray
 }
 
-# 2. 檢查 usbipd 工具
-Write-Host "`n[2/3] 檢查 Windows usbipd 工具..." -ForegroundColor Green
+# 2. 檢查 usbipd 工具或啟動免驅動 Windows/WSL2 雙向串口透傳橋接器
+Write-Host "`n[2/3] 檢查 Windows usbipd 工具與免驅動透傳橋..." -ForegroundColor Green
 $usbipdCmd = Get-Command usbipd -ErrorAction SilentlyContinue
 
 if (-not $usbipdCmd) {
-    Write-Host "  ⚠️ 尚未安裝 usbipd-win 工具！" -ForegroundColor Yellow
-    Write-Host "  若要將 Windows 的 USB 飛控板直接透傳進 WSL2/Docker，請執行：" -ForegroundColor White
-    Write-Host "  winget install --interactive --exact dorssel.usbipd-win" -ForegroundColor Cyan
-    Write-Host "`n  安裝完成後重啟終端即可使用。" -ForegroundColor Gray
+    Write-Host "  ℹ️ 本機未安裝 usbipd-win，自動啟用內建免驅動 Python 雙向透傳橋 (h7v1_com_udp_bridge.py)！" -ForegroundColor Yellow
+    Write-Host "  • 將自動橋接 Windows COM 埠 <-> WSL2 /dev/ttyACM0 + Mission Planner UDP 14550" -ForegroundColor Cyan
+    wsl -d Ubuntu-24.04 -u root -- sh -c "pkill -f '[h]7v1_com_udp_bridge.py' 2>/dev/null || true; nohup python3 /mnt/d/uav_ros_ncu/scripts/h7v1_com_udp_bridge.py --wsl-pty </dev/null >/tmp/h7v1_wsl_pty.log 2>&1 &"
+    Start-Sleep -Seconds 1
+    Write-Host "  ✅ WSL2 /dev/ttyACM0 虛擬串口守護程序已啟動！" -ForegroundColor Green
+    Write-Host "  👉 若需在背景持續轉發實體 COM3 至 WSL2 與 Mission Planner (UDP 14550)，請執行：" -ForegroundColor White
+    Write-Host "     python scripts\h7v1_com_udp_bridge.py --port COM3 --baud 115200" -ForegroundColor Cyan
     exit 0
 }
 

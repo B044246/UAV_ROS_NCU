@@ -192,12 +192,15 @@ def test_bareboard_param_profile():
 
         assert params.get('COMPASS_ENABLE') == '0', f"COMPASS_ENABLE must be 0 for bare board in {param_path}"
         assert params.get('ARMING_CHECK') == '0', f"ARMING_CHECK must be 0 for bench desktop testing in {param_path}"
+        assert params.get('ARMING_SKIPCHK') == '-1', f"ARMING_SKIPCHK must be -1 for ArduCopter 4.7+ bench testing in {param_path}"
+        assert params.get('BRD_SAFETY_DEFLT') == '0', f"BRD_SAFETY_DEFLT must be 0 for ArduCopter 4.7+ in {param_path}"
+        assert params.get('MAV1_EXTRA1') == '50', f"MAV1_EXTRA1 must be 50 for ArduCopter 4.7+ in {param_path}"
         assert params.get('FS_THR_ENABLE') == '0', f"FS_THR_ENABLE must be 0 for bare board without RC receiver in {param_path}"
         assert params.get('SERIAL0_PROTOCOL') == '2', f"SERIAL0_PROTOCOL must be 2 (MAVLink2) in {param_path}"
         assert params.get('SERIAL1_PROTOCOL') == '2', f"SERIAL1_PROTOCOL must be 2 (MAVLink2) in {param_path}"
         assert params.get('SERIAL1_BAUD') == '921', f"SERIAL1_BAUD must be 921 (921600 bps) in {param_path}"
         assert params.get('FRAME_TYPE') == '12', f"FRAME_TYPE must be 12 (Betaflight X) in {param_path}"
-        print(f"  [PASS] {os.path.basename(param_path)} 裸板專用參數 (COMPASS_ENABLE=0, ARMING_CHECK=0, SERIAL0/1 MAVLink2) 驗證通過")
+        print(f"  [PASS] {os.path.basename(param_path)} 裸板專用參數 (COMPASS_ENABLE=0, ARMING_SKIPCHK=-1/ARMING_CHECK=0, SERIAL0/1 MAVLink2) 驗證通過")
 
 if __name__ == '__main__':
     test_ast()
