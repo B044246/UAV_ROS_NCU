@@ -399,11 +399,12 @@ def run_wsl_pty_bridge(dev_path: str, tcp_port: int, host_ip: str = ""):
 
 
 def main():
-    if hasattr(sys.stdout, "reconfigure"):
-        try:
-            sys.stdout.reconfigure(line_buffering=True)
-        except Exception:
-            pass
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
+            except Exception:
+                pass
     parser = argparse.ArgumentParser(description="SDMODEL H7V1 Windows/WSL2 Serial & UDP/TCP Bridge")
     parser.add_argument("--port", default="COM3", help="Windows COM port (default: COM3)")
     parser.add_argument("--baud", type=int, default=115200, help="Serial baud rate (default: 115200)")

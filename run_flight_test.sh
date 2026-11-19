@@ -14,7 +14,8 @@ ros2 launch drone_description sim.launch.py \
     headless:=true \
     launch_controller:=true \
     launch_motor_bridge:=true \
-    launch_mission:=true > /tmp/sim_launch.log 2>&1 &
+    launch_mission:=true \
+    "$@" > /tmp/sim_launch.log 2>&1 &
 LAUNCH_PID=$!
 
 # Wait for Gazebo and ROS nodes to spawn

@@ -10,11 +10,106 @@
 """
 
 import os
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction, RegisterEventHandler
 from launch.conditions import IfCondition
+from launch.event_handlers import OnProcessExit
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+import xacro
+
+
+def _create_gazebo_twin_nodes(context, *args, **kwargs):
+    launch_twin = LaunchConfiguration('launch_gazebo_twin').perform(context).strip().lower()
+    if launch_twin not in ('true', '1', 'yes'):
+        return []
+
+    pkg_path = get_package_share_directory('drone_description')
+    twin_profile = LaunchConfiguration('twin_profile').perform(context).strip().lower()
+    headless = LaunchConfiguration('twin_headless').perform(context).strip().lower() in ('true', '1', 'yes')
+    tilt_translate = LaunchConfiguration('twin_tilt_translate').perform(context).strip().lower() in ('true', '1', 'yes')
+    base_alt_str = LaunchConfiguration('twin_base_altitude').perform(context).strip()
+    base_alt = float(base_alt_str) if base_alt_str else 0.60
+
+    if twin_profile in ('180_micro', 'micro_180', 'quadrotor'):
+        xacro_file = os.path.join(pkg_path, 'urdf', 'quadrotor.urdf.xacro')
+    else:
+        xacro_file = os.path.join(pkg_path, 'urdf', 'quadrotor_alan_x150.urdf.xacro')
+
+    doc = xacro.process_file(
+        xacro_file,
+        mappings={
+            'kinematic_twin': 'true',
+            'enable_fpv_camera': 'false',
+            'enable_barometer': 'false',
+            'enable_magnetometer': 'false',
+            'enable_gps': 'false',
+            'enable_rangefinder': 'false',
+        },
+    )
+    robot_desc = doc.toprettyxml(indent='  ')
+
+    drone_world = os.path.join(pkg_path, 'worlds', 'drone_world.sdf')
+    world_file = drone_world if os.path.isfile(drone_world) else 'empty.sdf'
+
+    gz_args = ['gz', 'sim', '-r']
+    if headless:
+        gz_args.append('-s')
+    gz_args.append(world_file)
+
+    gazebo_proc = ExecuteProcess(
+        cmd=gz_args,
+        output='screen',
+    )
+
+    rsp_node = Node(
+        package='robot_state_publisher',
+        executable='robot_state_publisher',
+        parameters=[{'robot_description': robot_desc}],
+        output='screen',
+    )
+
+    spawn_entity = Node(
+        package='ros_gz_sim',
+        executable='create',
+        arguments=['-string', robot_desc, '-name', 'quadrotor', '-allow_renaming', 'false', '-z', f'{base_alt:.2f}'],
+        output='screen',
+    )
+
+    pose_bridge = Node(
+        package='ros_gz_bridge',
+        executable='parameter_bridge',
+        arguments=['/world/empty/set_pose@ros_gz_interfaces/srv/SetEntityPose'],
+        output='screen',
+    )
+
+    twin_sync_node = Node(
+        package='ardupilot_drone_core',
+        executable='gazebo_h7v1_twin.py',
+        name='gazebo_h7v1_twin',
+        parameters=[{
+            'pose_topic': '/ardupilot/pose',
+            'odom_topic': '/odom',
+            'world_name': 'empty',
+            'model_name': 'quadrotor',
+            'base_altitude': base_alt,
+            'update_rate_hz': 30.0,
+            'tilt_translate': tilt_translate,
+            'auto_focus_camera': True,
+            'headless': headless,
+        }],
+        output='screen',
+    )
+
+    delayed_twin_sync = RegisterEventHandler(
+        OnProcessExit(
+            target_action=spawn_entity,
+            on_exit=[twin_sync_node],
+        )
+    )
+
+    return [rsp_node, gazebo_proc, spawn_entity, pose_bridge, delayed_twin_sync]
 
 
 def generate_launch_description():
@@ -169,6 +264,36 @@ def generate_launch_description():
         description='Destination address and UDP port for GCS (e.g. 127.0.0.1:14550 or Windows Host IP)'
     )
 
+    launch_gazebo_twin_arg = DeclareLaunchArgument(
+        'launch_gazebo_twin',
+        default_value='false',
+        description='Launch Gazebo Harmonic 3D Digital Twin synchronized with real H7V1 /ardupilot/pose'
+    )
+
+    twin_profile_arg = DeclareLaunchArgument(
+        'twin_profile',
+        default_value='alan_x150_4s',
+        description='3D Digital Twin URDF profile: alan_x150_4s (1:1 CAD GLB) or 180_micro'
+    )
+
+    twin_headless_arg = DeclareLaunchArgument(
+        'twin_headless',
+        default_value='false',
+        description='Run Gazebo Digital Twin without GUI (-s)'
+    )
+
+    twin_base_altitude_arg = DeclareLaunchArgument(
+        'twin_base_altitude',
+        default_value='0.60',
+        description='Base hover altitude (m) for Gazebo Digital Twin visual model'
+    )
+
+    twin_tilt_translate_arg = DeclareLaunchArgument(
+        'twin_tilt_translate',
+        default_value='false',
+        description='Enable tilt-driven XY kinematic translation in Gazebo Digital Twin when bare H7V1 board has no GPS/VIO'
+    )
+
     # 1. 翔大 H7V1 MAVLink 雙向通訊橋接節點
     mavlink_bridge_node = Node(
         package='ardupilot_drone_core',
@@ -270,10 +395,16 @@ def generate_launch_description():
         vision_odom_topic_arg,
         enable_gcs_forward_arg,
         gcs_url_arg,
+        launch_gazebo_twin_arg,
+        twin_profile_arg,
+        twin_headless_arg,
+        twin_base_altitude_arg,
+        twin_tilt_translate_arg,
         mavlink_bridge_node,
         dashboard_node,
         teleop_node,
-        mission_planner_node
+        mission_planner_node,
+        OpaqueFunction(function=_create_gazebo_twin_nodes),
     ])
 
 

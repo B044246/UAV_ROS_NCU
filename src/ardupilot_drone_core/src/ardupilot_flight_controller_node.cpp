@@ -246,7 +246,7 @@ private:
         rat_yaw_imax_ = this->get_parameter("ATC_RAT_YAW_IMAX").as_double();
         rat_yaw_flte_ = this->get_parameter("ATC_RAT_YAW_FLTE").as_double();
 
-        hover_thrust_ = this->get_parameter("MOT_THST_HOVER").as_double();
+        hover_thrust_ = std::max(0.2, this->get_parameter("MOT_THST_HOVER").as_double());
         hover_learn_enabled_ = this->get_parameter("MOT_HOVER_LEARN").as_bool();
         max_single_motor_thrust_ = this->get_parameter("MOT_MAX_THRUST").as_double();
         mot_yaw_headroom_ = this->get_parameter("MOT_YAW_HEADROOM").as_double();
@@ -294,7 +294,7 @@ private:
             else if (name == "ATC_RAT_YAW_IMAX") rat_yaw_imax_ = param.as_double();
             else if (name == "ATC_RAT_YAW_FLTE") rat_yaw_flte_ = param.as_double();
             else if (name == "MOT_THST_HOVER") {
-                hover_thrust_ = param.as_double();
+                hover_thrust_ = std::max(0.2, param.as_double());
                 hover_learner_.reset(hover_thrust_);
             }
             else if (name == "MOT_HOVER_LEARN") hover_learn_enabled_ = param.as_bool();
@@ -444,8 +444,8 @@ public:
             return;
         }
 
-        // 地面起飛保護：當總推力尚處於地面階段或馬達正處於軟啟動時，鎖住積分器防止地面摩擦累積 I-term
-        bool limit_integrator = (target_thrust_ < 5.0) || (spool_state != ardupilot_core::MotorSpoolState::THROTTLE_UNLIMITED);
+        // 地面起飛保護：當總推力尚處於地面階段 (< 50% 標稱懸停推力) 或馬達正處於軟啟動時，鎖住積分器防止地面摩擦累積 I-term
+        bool limit_integrator = (target_thrust_ < 0.5 * hover_thrust_) || (spool_state != ardupilot_core::MotorSpoolState::THROTTLE_UNLIMITED);
         bool limit_roll_pitch_integrator = limit_integrator || limit_roll_pitch_prev_;
         bool limit_yaw_integrator = limit_integrator || limit_yaw_prev_;
 

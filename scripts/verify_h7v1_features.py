@@ -33,6 +33,7 @@ def test_ast():
     print("=== [Test 1] 驗證 Python AST 語法編譯 ===")
     files = [
         'src/ardupilot_drone_core/scripts/ardupilot_mavlink_bridge.py',
+        'src/ardupilot_drone_core/scripts/gazebo_h7v1_twin.py',
         'src/ardupilot_drone_core/scripts/sim_mavlink_gcs_bridge.py',
         'src/drone_mission_planner/drone_mission_planner/telemetry_dashboard.py',
         'src/drone_description/launch/hardware_h7v1.launch.py',
@@ -59,7 +60,26 @@ def test_urdf_xml():
     assert 'gz-sim-imu-system' in content, "Missing gz-sim-imu-system in URDF"
     assert 'gz-sim-sensors-system' in content, "Missing gz-sim-sensors-system in URDF"
     # 確保 FPV 鏡頭為真實向上仰角 15 度 (-0.2618 rad 繞 +Y 軸)
-    assert 'rpy="0 -0.2618 0"' in content, "Camera joint must have upward elevation (-0.2618 rad)"
+    assert '<xacro:arg name="camera_pitch" default="-0.2618"' in content, (
+        "camera_pitch xacro arg must default to -0.2618 rad"
+    )
+    assert 'rpy="0 ${camera_pitch_val} 0"' in content or 'rpy="0 -0.2618 0"' in content, (
+        "Camera joint must use upward elevation (-0.2618 rad)"
+    )
+    try:
+        import ament_index_python  # noqa: F401
+        import xacro
+        expanded = xacro.process_file(urdf_path).toxml()
+        assert 'rpy="0 -0.2618 0"' in expanded, "Expanded URDF camera joint must evaluate to rpy=\"0 -0.2618 0\""
+        expanded_twin = xacro.process_file(
+            'src/drone_description/urdf/quadrotor_alan_x150.urdf.xacro',
+            mappings={'kinematic_twin': 'true', 'enable_fpv_camera': 'false', 'enable_barometer': 'false'},
+        ).toxml()
+        assert '<static>true</static>' in expanded_twin, "kinematic_twin:=true must mark model static"
+        assert 'gz-sim-imu-system' not in expanded_twin, "kinematic_twin:=true must disable Gazebo IMU plugin"
+        assert 'alan_x150_h7v1_assembly.glb' in expanded_twin, "ALAN X150 twin must include CAD GLB mesh"
+    except ImportError:
+        pass
     
     with open('src/drone_description/launch/sim.launch.py', 'r', encoding='utf-8') as f:
         sim_src = f.read()
@@ -210,6 +230,69 @@ def test_bareboard_param_profile():
         assert params.get('FRAME_TYPE') == '12', f"FRAME_TYPE must be 12 (Betaflight X) in {param_path}"
         print(f"  [PASS] {os.path.basename(param_path)} 裸板專用參數 (COMPASS_ENABLE=0, ARMING_SKIPCHK=-1/ARMING_CHECK=0, SERIAL0/1 MAVLink2) 驗證通過")
 
+def test_gazebo_twin_and_windows_utf8():
+    print("\n=== [Test 7] 驗證 gazebo_h7v1_twin.py 邊界防呆與 Windows cp950 安全輸出 ===")
+    import io
+    import subprocess
+    sys.path.insert(0, os.path.abspath('src/ardupilot_drone_core/scripts'))
+    sys.modules.setdefault('ros_gz_interfaces', MagicMock())
+    sys.modules.setdefault('ros_gz_interfaces.msg', MagicMock())
+    sys.modules.setdefault('ros_gz_interfaces.srv', MagicMock())
+    import gazebo_h7v1_twin as twin_mod
+
+    class FakeParam:
+        def __init__(self, v):
+            self.value = v
+
+    class FakeTwin(twin_mod.GazeboH7V1Twin):
+        def __init__(self):
+            self._params = {
+                'pose_topic': '/ardupilot/pose',
+                'odom_topic': '/odom',
+                'world_name': 'empty',
+                'model_name': 'quadrotor',
+                'base_altitude': 0.60,
+                'update_rate_hz': 30.0,
+                'follow_position': True,
+                'zero_alt_on_first_msg': True,
+                'max_xy_m': 5.0,
+                'auto_focus_camera': True,
+                'headless': False,
+            }
+            self.client = MagicMock()
+            self.has_pose = False
+            self.using_primary_pose = False
+            self.initial_z = None
+            self.px = self.py = self.pz = 0.0
+            self.qx = self.qy = self.qz = 0.0
+            self.qw = 1.0
+            self.base_altitude = 0.60
+            self.follow_position = True
+            self.zero_alt_on_first_msg = True
+            self.max_xy_m = 5.0
+
+    t = FakeTwin()
+    # 1. Zero-norm quaternion fallback
+    assert t._normalize_quat(0.0, 0.0, 0.0, 0.0) == (0.0, 0.0, 0.0, 1.0)
+    # 2. NaN/Inf + XY clamp + first-msg baro zeroing
+    t._update_pose(99.0, float('nan'), 12.5, 0.0, 0.0, 0.0, 0.0)
+    assert t.px == 5.0 and t.py == 0.0 and abs(t.pz - 0.60) < 1e-6
+    assert (t.qx, t.qy, t.qz, t.qw) == (0.0, 0.0, 0.0, 1.0)
+    # 3. Underground clamp >= 0.15m
+    t._update_pose(0.0, 0.0, 11.0, 0.0, 0.0, 0.0, 1.0)
+    assert abs(t.pz - 0.15) < 1e-6
+
+    # 4. Windows cp950 encoding safety check on h7v1_com_udp_bridge.py
+    cp950_env = os.environ.copy()
+    cp950_env['PYTHONIOENCODING'] = 'cp950'
+    res = subprocess.run(
+        [sys.executable, 'scripts/h7v1_com_udp_bridge.py', '--help'],
+        env=cp950_env, capture_output=True, text=True, timeout=5
+    )
+    assert res.returncode == 0, f"h7v1_com_udp_bridge.py failed under cp950: {res.stderr}"
+    print("  [PASS] GazeboH7V1Twin 四元數防呆、高度歸零/夾限與 cp950 安全編碼驗證通過")
+
+
 if __name__ == '__main__':
     test_ast()
     test_urdf_xml()
@@ -217,4 +300,5 @@ if __name__ == '__main__':
     test_hardware_pwm_thrust_calculation()
     test_bridge_topics_and_gcs_forward()
     test_bareboard_param_profile()
-    print("\n✅ 所有翔大 H7V1 實機與 Gazebo 模擬功能測試全部通過 (6/6 PASS)！")
+    test_gazebo_twin_and_windows_utf8()
+    print("\n✅ 所有翔大 H7V1 實機與 Gazebo 模擬功能測試全部通過 (7/7 PASS)！")

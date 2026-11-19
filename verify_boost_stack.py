@@ -398,6 +398,21 @@ def test_ros2_nodes():
         bridge.configure_battery_cells(6)
         assert (bridge.nominal_voltage, bridge.battery_warn_voltage, bridge.battery_crit_voltage) == (24.0, 21.3, 20.4)
 
+        # 驗證 hardware_h7v1.launch.py 傳入 battery_cells:=4 (但仍帶 3S 預設電壓閾值 12.0/10.65/10.2) 時必須自動縮放至 4S 安全門檻
+        bridge_4s_from_3s = bridge_mod.ArduPilotMavlinkBridge(
+            parameter_overrides=[
+                Parameter('enable_gcs_forward', Parameter.Type.BOOL, False),
+                Parameter('battery_cells', Parameter.Type.INTEGER, 4),
+                Parameter('nominal_voltage', Parameter.Type.DOUBLE, 12.0),
+                Parameter('battery_warn_voltage', Parameter.Type.DOUBLE, 10.65),
+                Parameter('battery_crit_voltage', Parameter.Type.DOUBLE, 10.2),
+            ]
+        )
+        assert (bridge_4s_from_3s.nominal_voltage, bridge_4s_from_3s.battery_warn_voltage, bridge_4s_from_3s.battery_crit_voltage) == (16.0, 14.2, 13.6), (
+            f"Expected 4S auto-scaled thresholds (16.0, 14.2, 13.6), got {(bridge_4s_from_3s.nominal_voltage, bridge_4s_from_3s.battery_warn_voltage, bridge_4s_from_3s.battery_crit_voltage)}"
+        )
+        bridge_4s_from_3s.destroy_node()
+
         # (d) 驗證室內無 GPS 定位 VISION_POSITION_ESTIMATE (ENU -> NED 位姿轉換) 與實機大推力 learned_hover_callback
         ned_x, ned_y, ned_z, ned_r, ned_p, ned_yaw = bridge_mod.ArduPilotMavlinkBridge.enu_pose_to_ned(
             1.0, 2.0, 1.5, 0.1, -0.2, 0.0
@@ -793,10 +808,33 @@ def test_ros2_nodes():
         planner2.goto_pose_callback(goto_received[0])
         assert planner2.state == FlightState.EMERGENCY and planner2.target_x == 0.0
 
+        # (e) 驗證 ALAN X150 4S 配置下 (battery_cells=4, max_motor_thrust=4.2, hover=2.393N) 的 4S 電壓與馬達 PWM 遙測
+        sim_bridge.battery_cells = 4
+        sim_bridge.nominal_hover_thrust = 2.393
+        sim_bridge.max_motor_thrust = 4.2
+        sim_bridge.motor_thrusts = [0.59825, 0.59825, 0.59825, 0.59825]
+        sim_bridge._tick = 20  # 觸發 20Hz / 10Hz / 2Hz / 1Hz 全套遙測封包
+        sim_bridge.loop_step()
+        rx_4s = {}
+        while True:
+            try:
+                pkt, _ = gcs_rx_sock.recvfrom(4096)
+                for m in rx_mav.parse_buffer(pkt) or []:
+                    rx_4s[m.get_type()] = m
+            except socket.timeout:
+                break
+        assert 'SYS_STATUS' in rx_4s and rx_4s['SYS_STATUS'].voltage_battery == 15800, (
+            f"Expected 4S voltage 15800mV, got {getattr(rx_4s.get('SYS_STATUS'), 'voltage_battery', None)}"
+        )
+        assert 'BATTERY_STATUS' in rx_4s and rx_4s['BATTERY_STATUS'].voltages[:5] == [3950, 3950, 3950, 3950, 65535], (
+            f"Expected 4S per-cell voltages [3950x4, 65535...], got {getattr(rx_4s.get('BATTERY_STATUS'), 'voltages', None)}"
+        )
+        assert 'SERVO_OUTPUT_RAW' in rx_4s and 1135 <= rx_4s['SERVO_OUTPUT_RAW'].servo1_raw <= 1150
+
         gcs_rx_sock.close()
         sim_bridge.destroy_node()
         planner2.destroy_node()
-        print("  [PASS] Gazebo <-> Mission Planner MAVLink 2 UDP 14550 bridge (telemetry, params, PLAN WPs, Fly-To & safety bounds) verified")
+        print("  [PASS] Gazebo <-> Mission Planner MAVLink 2 UDP 14550 bridge (telemetry, 4S battery, params, PLAN WPs, Fly-To & safety bounds) verified")
     finally:
         rclpy.shutdown()
 
@@ -1033,8 +1071,74 @@ def test_quadrotor_urdf_xacro_180():
         root_preset = ET.fromstring(doc_preset.toxml())
         assert root_preset.tag == "robot"
         print(f"  [PASS] Full Xacro DOM parsed: AUW=0.220kg, Diagonal=0.180m, Clearance={clearance*100:.2f}cm, Inertia Diagonalized (Izz={izz:.6f}) verified")
+
+        # 3. 驗證 ALAN X150 V5 + H7V1 + SEQURE E70 G2 + GEPRC SPEEDX2 1404 3850KV + Storm2.0 4S 850mAh + Gemfan 3020-3 實機裝備預設檔
+        urdf_alan = "src/drone_description/urdf/quadrotor_alan_x150.urdf.xacro"
+        assert os.path.exists(urdf_alan), f"{urdf_alan} not found"
+        doc_alan = xacro.process_file(urdf_alan)
+        root_alan = ET.fromstring(doc_alan.toxml())
+        alan_base = [l for l in root_alan.findall("link") if l.get("name") == "base_link"][0]
+        alan_base_mass = float(alan_base.find("inertial/mass").get("value"))
+        alan_prop_masses = [
+            float(l.find("inertial/mass").get("value"))
+            for l in root_alan.findall("link")
+            if "rotor_" in l.get("name") and l.find("inertial/mass") is not None
+        ]
+        assert len(alan_prop_masses) == 4 and all(abs(pm - 0.0013) < 1e-6 for pm in alan_prop_masses), (
+            f"Expected 4x Gemfan 3020-3 prop mass 0.0013kg, got {alan_prop_masses}"
+        )
+        alan_auw = alan_base_mass + sum(alan_prop_masses)
+        assert abs(alan_auw - 0.244) < 1e-4, f"Expected ALAN X150 4S AUW 0.244kg, got {alan_auw}"
+        alan_joints = [j for j in root_alan.findall("joint") if "rotor_" in j.get("name")]
+        alan_coords = []
+        for j in alan_joints:
+            xyz = [float(v) for v in j.find("origin").get("xyz").split()]
+            alan_coords.append((xyz[0], xyz[1]))
+        alan_diag = math.dist(alan_coords[0], alan_coords[2])
+        assert abs(alan_diag - 0.150) < 1e-4, f"Expected ALAN X150 diagonal 0.150m, got {alan_diag}"
+        alan_meshes = [m.get("filename") for m in root_alan.findall(".//mesh")]
+        assert any("alan_x150_h7v1_assembly.glb" in m for m in alan_meshes), "ALAN X150 must reference CAD GLB mesh"
+        # 驗證 CAD 底板與碰撞箱底面齊平 (-body_height/2 = -0.0175m) 且頂板 4S 電池不穿模 (Z_cad_bottom >= 0.035m)
+        alan_visuals = alan_base.findall("visual")
+        cad_vis_z = [float(v.find("origin").get("xyz").split()[2]) for v in alan_visuals if v.find("geometry/mesh") is not None][0]
+        assert abs(cad_vis_z - (-0.0175)) < 1e-4, f"Expected CAD z offset -0.0175m flush with collision bottom, got {cad_vis_z}"
+        bat_vis = [v for v in alan_visuals if v.find("geometry/box") is not None][0]
+        bat_xyz = [float(x) for x in bat_vis.find("origin").get("xyz").split()]
+        bat_rpy = [float(x) for x in bat_vis.find("origin").get("rpy").split()]
+        bat_l, bat_w, bat_h = [float(x) for x in bat_vis.find("geometry/box").get("size").split()]
+        assert abs(bat_l - 0.060) < 1e-4 and abs(bat_w - 0.030) < 1e-4 and abs(bat_h - 0.030) < 1e-4
+        bat_bottom_cad_z = (bat_xyz[2] - cad_vis_z) - (bat_h / 2.0) * math.cos(bat_rpy[1])
+        assert bat_bottom_cad_z >= 0.0349, f"Top-mounted 4S battery sinks into sloped top plate: z_cad_bottom={bat_bottom_cad_z:.4f}"
+        alan_sensors = [s.get("name") for s in root_alan.findall(".//sensor")]
+        assert "imu_sensor" in alan_sensors and "baro_sensor" in alan_sensors and "fpv_camera" in alan_sensors
+        assert os.path.exists("src/ardupilot_drone_core/config/arducopter_alan_x150_4s_params.yaml")
+        print(f"  [PASS] ALAN X150 4S Xacro DOM parsed: AUW={alan_auw:.3f}kg, Diagonal={alan_diag:.3f}m, CAD flush & battery clearance ({bat_bottom_cad_z:.4f}m >= 0.035m) verified")
     else:
         print("  [PASS] URDF Xacro XML text structure & relative include validated (xacro module optional in minimal CI)")
+
+    # 4. 若環境具備 ROS 2 launch，驗證 sim.launch.py profile 自動推斷與跨參數質量/懸停推力同步
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("sim_launch", "src/drone_description/launch/sim.launch.py")
+        sim_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sim_mod)
+        # model:=quadrotor_alan_x150 未指定 profile 時應自動切為 alan_x150_4s
+        p_inferred, cfg_inferred = sim_mod.resolve_profile_and_config("auto", {"model": "quadrotor_alan_x150"})
+        assert p_inferred == "alan_x150_4s" and abs(float(cfg_inferred["mass"]) - 0.244) < 1e-4
+        assert cfg_inferred["battery_cells"] == "4" and cfg_inferred["use_cad_mesh"] == "true"
+        assert abs(float(cfg_inferred["prop_mass"]) - 0.0013) < 1e-6
+        assert abs(float(cfg_inferred["prop_radius"]) - 0.03825) < 1e-6
+        # 僅覆寫 battery_mass 時應同步更新 mass 與 hover_thrust
+        _, cfg_bat = sim_mod.resolve_profile_and_config("alan_x150_4s", {"battery_mass": "0.132"})
+        assert abs(float(cfg_bat["mass"]) - 0.277) < 1e-4
+        assert abs(float(cfg_bat["hover_thrust"]) - 0.277 * 9.80665) < 0.02
+        # 僅覆寫 mass 時應同步調整 battery_mass 與 hover_thrust
+        _, cfg_mass = sim_mod.resolve_profile_and_config("alan_x150_4s", {"mass": "0.300"})
+        assert abs(float(cfg_mass["dry_mass"]) + float(cfg_mass["battery_mass"]) - 0.300) < 1e-4
+        assert abs(float(cfg_mass["hover_thrust"]) - 0.300 * 9.80665) < 0.02
+        print("  [PASS] sim.launch.py profile auto-inference (model:=quadrotor_alan_x150) & mass/hover_thrust sync verified")
+    except ImportError:
+        pass
 
 
 if __name__ == "__main__":

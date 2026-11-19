@@ -84,14 +84,17 @@ def test_step_analytical(step_path):
     assert "MANIFOLD_SOLID_BREP" in content, "Missing MANIFOLD_SOLID_BREP"
 
     poly_loops = len(re.findall(r"POLY_LOOP", content))
+    brep_voids = len(re.findall(r"BREP_WITH_VOIDS", content))
     planes = len(re.findall(r"=PLANE\(", content))
     cylinders = len(re.findall(r"=CYLINDRICAL_SURFACE\(", content))
     cones = len(re.findall(r"=CONICAL_SURFACE\(", content))
     solids = len(re.findall(r"=MANIFOLD_SOLID_BREP\(", content))
 
     assert poly_loops == 0, f"STEP must have 0 POLY_LOOP triangle facets, found {poly_loops}"
+    assert brep_voids == 0, f"STEP must have 0 BREP_WITH_VOIDS internal cavities, found {brep_voids}"
+    assert solids == 11, f"Expected 11 MANIFOLD_SOLID_BREP solids (1 per unique .ipt), found {solids}"
     assert planes > 0 and cylinders > 0, "STEP missing analytical PLANE / CYLINDRICAL_SURFACE"
-    print(f"  [PASS] Analytical STEP OK: {solids} solids, {planes} planes, {cylinders} cylinders, {cones} cones, 0 POLY_LOOPs")
+    print(f"  [PASS] Analytical STEP OK: {solids} solids (0 voids), {planes} planes, {cylinders} cylinders, {cones} cones, 0 POLY_LOOPs")
 
 
 def test_obj_and_mtl(obj_path, mtl_path):

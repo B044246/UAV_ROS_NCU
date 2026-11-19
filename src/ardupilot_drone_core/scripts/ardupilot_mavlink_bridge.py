@@ -23,6 +23,7 @@ ArduPilot MAVLink / SITL / ArkLab HJ743 (STM32H743) & 翔大 H7V1 實體飛控�
 import math
 import os
 import socket
+import subprocess
 import time
 
 os.environ.setdefault('MAVLINK20', '1')
@@ -76,8 +77,8 @@ def quaternion_to_euler(w: float, x: float, y: float, z: float):
 
 
 class ArduPilotMavlinkBridge(Node):
-    def __init__(self):
-        super().__init__('ardupilot_mavlink_bridge')
+    def __init__(self, **kwargs):
+        super().__init__('ardupilot_mavlink_bridge', **kwargs)
 
         # 宣告連線與導航參數
         self.declare_parameter('port', '/dev/ttyACM0')
@@ -144,13 +145,19 @@ class ArduPilotMavlinkBridge(Node):
         self.battery_crit_voltage = float(self.get_parameter('battery_crit_voltage').value)
         self.auto_rtl_on_crit = bool(self.get_parameter('auto_rtl_on_critical_battery').value)
 
-        # 若使用者指定了非 4S 之 battery_cells (如 2S/3S/6S) 且電壓閾值仍為 4S 預設值 (16.0V / 14.2~14.4V / 13.6V)，自動按電芯數比例縮放
-        if self.battery_cells != 4 and 2 <= self.battery_cells <= 8:
-            if (
+        # 若使用者指定了非預設電芯數 (如由 3S/4S 預設切換至 2S~8S) 且電壓閾值仍為 4S 或 3S 預設值，自動按電芯數比例縮放
+        if 2 <= self.battery_cells <= 8:
+            is_default_4s = (
                 abs(self.nominal_voltage - 16.0) < 1e-3
                 and abs(self.battery_warn_voltage - 14.3) < 0.15
                 and abs(self.battery_crit_voltage - 13.6) < 1e-3
-            ):
+            )
+            is_default_3s = (
+                abs(self.nominal_voltage - 12.0) < 1e-3
+                and abs(self.battery_warn_voltage - 10.65) < 0.15
+                and abs(self.battery_crit_voltage - 10.2) < 1e-3
+            )
+            if (self.battery_cells != 4 and is_default_4s) or (self.battery_cells != 3 and is_default_3s):
                 self.configure_battery_cells(self.battery_cells)
 
         # 解析實體串口與網路連線 URI (注意：pymavlink 對實體串口必須傳入純裝置路徑如 /dev/ttyACM0 與 baud，不可加 :921600 否則會被誤判為 UDP host:port)
@@ -417,16 +424,40 @@ class ArduPilotMavlinkBridge(Node):
             self.gcs_addr = (host, port)
             self.wsl_host_ip = None
 
-            # 若在 WSL2 環境且 host 為 127.0.0.1/localhost，讀取 Windows 宿主機虛擬網路 IP
-            if host in ('127.0.0.1', 'localhost', '0.0.0.0') and os.path.exists('/etc/resolv.conf'):
+            # 判斷是否透過 WSL2 PTY 虛擬串口對接 Windows Hub (Windows Hub 已直接負責轉發 UDP 14550，避免重複發送)
+            is_wsl_pty = (
+                self.is_serial
+                and os.path.exists(self.device_or_url)
+                and os.path.realpath(self.device_or_url).startswith('/dev/pts/')
+            )
+            if is_wsl_pty and host in ('127.0.0.1', 'localhost', '0.0.0.0'):
+                self.gcs_addr = None
+                self.gcs_sock = None
+                self.get_logger().info(
+                    f"📡 偵測到 WSL2 PTY 橋接模式 ({self.device_or_url})：Windows Mission Planner UDP {port} 已由 Windows Hub 直接轉發，略過重複轉發"
+                )
+                return
+
+            # 若在 WSL2 環境且 host 為 127.0.0.1/localhost，讀取 Windows 宿主機真實虛擬網關 IP (避免只讀到 10.255.255.254 DNS 代理)
+            if (not is_wsl_pty) and host in ('127.0.0.1', 'localhost', '0.0.0.0'):
                 try:
-                    with open('/etc/resolv.conf', 'r') as rf:
-                        for line in rf:
-                            if line.strip().startswith('nameserver'):
-                                self.wsl_host_ip = line.strip().split()[1]
-                                break
+                    out = subprocess.check_output(['ip', 'route', 'show', 'default'], text=True, timeout=1.0)
+                    for line in out.splitlines():
+                        parts = line.split()
+                        if 'via' in parts:
+                            self.wsl_host_ip = parts[parts.index('via') + 1]
+                            break
                 except Exception:
                     pass
+                if not self.wsl_host_ip and os.path.exists('/etc/resolv.conf'):
+                    try:
+                        with open('/etc/resolv.conf', 'r') as rf:
+                            for line in rf:
+                                if line.strip().startswith('nameserver'):
+                                    self.wsl_host_ip = line.strip().split()[1]
+                                    break
+                    except Exception:
+                        pass
 
             self.gcs_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             self.gcs_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -440,7 +471,12 @@ class ArduPilotMavlinkBridge(Node):
             except Exception:
                 pass
             self.gcs_sock.setblocking(False)
-            extra_hint = f" (WSL2 Windows 宿主機 IP: {self.wsl_host_ip})" if self.wsl_host_ip else ""
+            if is_wsl_pty and host in ('127.0.0.1', 'localhost', '0.0.0.0'):
+                extra_hint = " (偵測到 WSL2 PTY 橋接模式，Windows Mission Planner 14550 由 Windows Hub 直接轉發)"
+            elif self.wsl_host_ip:
+                extra_hint = f" (WSL2 Windows 宿主機 IP: {self.wsl_host_ip})"
+            else:
+                extra_hint = ""
             self.get_logger().info(f"📡 已啟動地面站 (GCS) UDP 雙向透傳: 轉發至 {host}:{port}{extra_hint}")
         except Exception as e:
             self.get_logger().warn(f"⚠️ 初始化 GCS 轉發 Socket 失敗: {e}")

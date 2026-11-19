@@ -31,6 +31,7 @@ install(TARGETS
 install(PROGRAMS
   scripts/ardupilot_mavlink_bridge.py
   scripts/sim_mavlink_gcs_bridge.py
+  scripts/gazebo_h7v1_twin.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

@@ -74,7 +74,7 @@ flowchart LR
 1. **在 Windows 安裝並開啟 ArduPilot Mission Planner**：
    - 官方下載安裝：[ArduPilot Mission Planner Releases](https://firmware.ardupilot.org/Tools/MissionPlanner/MissionPlanner-latest.msi)。
    - 開啟 Mission Planner，右上角連線下拉選單選擇 **`UDP`**（不要選 COM 埠）。
-   - 點擊右上角 **`Connect`（連線）** $\rightarrow$ 跳出 Port 輸入視窗時輸入 **`14550`** $\rightarrow$ 按 **OK**（此時視窗會顯示等待連線倒數，先放著等待 WSL2 啟動送出心跳包，或先開 WSL2 再點 Connect 皆可）。
+   - 點擊右上角 **`開始連接 (Connect)`** $\rightarrow$ 跳出 Port 輸入視窗時輸入 **`14550`** $\rightarrow$ 按 **OK**（此時視窗會顯示等待連線倒數，先放著等待 WSL2 啟動送出心跳包，或先開 WSL2 再點連線皆可）。
 
 2. **在 WSL2 / Dev Container 編譯並啟動 Gazebo 模擬**：
    ```bash
@@ -90,7 +90,11 @@ flowchart LR
    # (注意：請勿在同一終端機混用 ~/.uav_ros_install 與專案內 install/setup.bash，詳見 ROS 2 基礎全書 Module 1.2)
 
    # 啟動 Gazebo 模擬（預設 launch_gcs_bridge:=true，自動開啟 UDP 14550 橋接）
+   # - 180mm 3S 基準機型 (220g)：
    ros2 launch drone_description sim.launch.py launch_dashboard:=true
+   # - ALAN X150 V5 + H7V1 + 1404 3850KV + 4S 850mAh 實機裝備組 (244g / 15.8V 4S / CAD GLB 外觀)：
+   #   詳見 alan_x150_sim_mounting_guide.md
+   ros2 launch drone_description sim.launch.py profile:=alan_x150_4s launch_dashboard:=true
    ```
    > 💡 **WSL2 網路小提示**：
    > - 若 WSL2 為 `Mirrored` 模式，使用預設 `gcs_url:=127.0.0.1:14550` 即可直連 Windows。
@@ -101,7 +105,7 @@ flowchart LR
 
 3. **確認連線成功**：
    - Gazebo 視窗出現 180mm 四軸並平滑起飛至 `2.0 m` 懸停。
-   - Windows Mission Planner 在 1～2 秒內完成 **`Getting Params`** 進度條，並於 **DATA** 畫面看到：
+   - Windows Mission Planner 在 1～2 秒內完成 **`Getting Params`** 進度條，並於 **`飛行數據 (DATA)`** 畫面看到：
      - 人工水平儀 (HUD) 即時反映姿態、高度 `2.0 m`、模式 `GUIDED`、`ARMED`、`GPS: 3D Fix`。
      - 地圖定位於 **國立中央大學 (NCU: `24.9678° N, 121.1953° E`)** 座標原點！
 
@@ -112,7 +116,7 @@ flowchart LR
 若您手邊暫時不開 Gazebo / WSL2，想快速熟悉 **原版 ArduCopter 韌體行為與地面站 UI**：
 
 1. 開啟 Windows **Mission Planner**。
-2. 點選頂部選單 **`Simulation`（模擬）** 頁籤（若未看到，可在 `CONFIG -> Planner -> Layout` 切換為 `Advanced`）。
+2. 點選頂部選單 **`模擬器 (Simulation)`** 頁籤（若未看到，可在 **`配置/調試 (CONFIG)` -> `Planner` -> `Layout`** 切換為 `Advanced`）。
 3. 點選 **`Multirotor`（多旋翼）** 圖示（預設機型選 `quad` / `X`）。
 4. Mission Planner 會自動下載並於本機背景啟動 `ArduCopter.exe` SITL，並自動以 TCP 連線。
 5. 此時即可無風險練習：
@@ -135,7 +139,7 @@ flowchart LR
 
 ### 5.2 實體飛控 `SDMODEL H7V1` 必備參數設定清單
 
-透過 Mission Planner **`CONFIG -> Full Parameter List -> Load from file`** 匯入 [`src/ardupilot_drone_core/config/h7v1_serial_params.param`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/config/h7v1_serial_params.param) 後，核心設定如下：
+透過 Mission Planner **`配置/調試 (CONFIG)` -> `Full Parameter List`（全部參數表）-> `載入參數 (Load from file)`** 匯入 [`src/ardupilot_drone_core/config/h7v1_serial_params.param`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/config/h7v1_serial_params.param) 後，核心設定如下：
 
 | 參數名稱 | 設定值 | 意義與實機接線注意 |
 | :--- | :--- | :--- |
@@ -153,49 +157,49 @@ flowchart LR
 
 在方案一 Gazebo 模擬中，`sim_mavlink_gcs_bridge.py` 會在啟動及連線讀取參數時自動透過 ROS 2 `GetParameters` 向 C++ 200Hz 控制器同步最新數值並暴露於 Mission Planner 的 **Full Parameter List**；在地面站修改後亦會透過 `SetParameters` 即時生效：
 
-| Mission Planner 參數 | 本專案檔案位置 | 180mm 試驗機預設值 | 物理意義 |
+| Mission Planner 參數 | 本專案檔案位置 | `180_micro` (3S) / `alan_x150_4s` (4S) 預設值 | 物理意義 |
 | :--- | :--- | :--- | :--- |
-| `ATC_ANG_RLL_P` / `PIT_P` / `YAW_P` | `arducopter_180_micro_params.yaml` | `5.5` / `5.5` / `4.5` | 外環角度 P 增益 (`sqrt_controller`) |
-| `ATC_RAT_RLL_P` / `I` / `D` / `AFF` | `arducopter_180_micro_params.yaml` | `0.38` / `0.12` / `0.010` / `0.005` | 內環 200Hz 角速度 PID 與角加速度前饋 |
-| `MOT_THST_HOVER` | `sim.launch.py` (`hover_thrust`) | `2.16` (模擬牛頓 N) / `0.25` (實機比例) | 懸停基準推力（模擬器中為總重力 $0.22\times 9.81 \approx 2.16\text{N}$） |
-| `MOT_SPIN_MIN` / `MOT_SPIN_ARM` | `arducopter_180_micro_params.yaml` | `0.04` / `0.02` | 最小怠速保底與解鎖怠速 |
+| `ATC_ANG_RLL_P` / `PIT_P` / `YAW_P` | `arducopter_180_micro_params.yaml` / `arducopter_alan_x150_4s_params.yaml` | `4.5` / `4.5` / `3.0` | 外環角度 P 增益 (`sqrt_controller`) |
+| `ATC_RAT_RLL_P` / `I` / `D` / `AFF` | `arducopter_*_params.yaml` | `0.025/0.008/0.0008/0.0005` (`180_micro`)<br>`0.022/0.007/0.0007/0.0004` (`alan_x150_4s`) | 內環 200Hz 角速度 PID 與角加速度前饋 |
+| `MOT_THST_HOVER` | `sim.launch.py` (`hover_thrust`) | `2.16 N` (`180_micro`) / `2.393 N` (`alan_x150_4s`) | 懸停基準推力（模擬器中為總重力 $mg$） |
+| `MOT_SPIN_MIN` / `MOT_SPIN_ARM` | `arducopter_*_params.yaml` | `0.04`/`0.02` (`180_micro`) / `0.045`/`0.025` (`alan_x150_4s`) | 最小怠速保底與解鎖怠速 |
 | `FENCE_RADIUS` / `FENCE_ALT_MAX` | `mission_planner.py` (`fence_radius` / `fence_alt_max`) | `4.0 m` / `6.0 m` | 軟體空間感知安全圍欄（支援 Mission Planner 即時調整） |
 
 ---
 
-## 6. Mission Planner 實戰操作教學（DATA / PLAN / CONFIG）
+## 6. Mission Planner 實戰操作教學（中英對照：`飛行數據 DATA` / `飛行計劃 PLAN` / `配置/調試 CONFIG`）
 
-完成方案一連線後，您可以在 Windows Mission Planner 進行以下真實操作，並同時在 Gazebo 3D 視窗觀察無人機反應：
+完成方案一連線後，您可以在 Windows Mission Planner 進行以下真實操作，並同時在 Gazebo 3D 視窗觀察無人機反應（下方按鈕名稱皆已對照繁體中文版 UI 與英文原名）：
 
-### 6.1 飛行數據與即時控制 (`DATA` 頁籤)
+### 6.1 飛行數據與即時控制（`飛行數據 (DATA)` 頁籤）
 1. **檢視 HUD 與狀態**：
    - 左側人工水平儀會隨 Gazebo 姿態即時傾斜，右側高度條顯示相對高度（起飛後穩定於 `2.0 m`）。
-   - 下方 **`Servo / Output`**（可於 `Status` 頁籤檢視 `ch1out ~ ch4out`）即時顯示 4 顆馬達由牛頓推力換算的 `1000~2000 µs` PWM 變化。
-2. **切換飛行模式 (`Actions` 子頁籤 -> `Mode` 下拉選單 + `Set Mode`)**：
-   - **`AUTO`**：觸發 `mission_planner.py` 進入 **`PATROL`** 狀態，沿航點進行 L1 幾何航跡巡航！
-   - **`RTL`**：觸發 **`RTH`** 一鍵返航，無人機自動沿直線航段飛回起飛原點上方懸停。
+   - 下方 **`狀態 (Status)`** / **`儀表 (Gauges)`** 分頁可檢視 `ch1out ~ ch4out` 等即時輸出，顯示 4 顆馬達由牛頓推力換算的 `1000~2000 µs` PWM 變化。
+2. **切換飛行模式（`動作 (Actions)` 子頁籤 -> 模式下拉選單 + `設置模式 (Set Mode)`，或點擊下方快捷鍵）**：
+   - **`AUTO` / `自動 (Auto)`**：觸發 `mission_planner.py` 進入 **`PATROL`** 狀態，沿航點進行 L1 幾何航跡巡航！
+   - **`RTL` / `返航 (RTL)`**：觸發 **`RTH`** 一鍵返航，無人機自動沿直線航段飛回起飛原點上方懸停。
    - **`LAND`**：觸發 **`LANDING`** 原地鎖定水平並垂直緩降觸地。
    - **`GUIDED` / `LOITER`**：中斷巡航/返航並原地定點懸停 (`HOVER`)。
-3. **解鎖 / 上鎖與起飛 (`Actions` 子頁籤)**：
-   - **`Disarm`** / **`Arm`**：透過 `/ardupilot/cmd_arm` 控制底層 `AP_SpoolStateMachine` 切斷馬達 (`SHUT_DOWN`) 或重新軟啟動 (`SPOOLING_UP`)。
-   - **`Takeoff`**：若已觸地待機，先 `Arm` 再發送 `Takeoff`（預設 2.0m），即自動觸發平滑斜坡起飛。
-4. **地圖右鍵定點導引 (`Fly To Here`)**：
+3. **解鎖 / 上鎖與起飛（`動作 (Actions)` 子頁籤）**：
+   - **`Arm/Disarm`（解鎖 / 上鎖）**：透過 `/ardupilot/cmd_arm` 控制底層 `AP_SpoolStateMachine` 切斷馬達 (`SHUT_DOWN`) 或重新軟啟動 (`SPOOLING_UP`)。
+   - **`Takeoff`（起飛）** + **`執　　行 (Do Action)`**：若已觸地待機，先解鎖 (`Arm`) 再選 `Takeoff`（預設 2.0m）並點 **`執　　行 (Do Action)`**，即自動觸發平滑斜坡起飛。
+4. **地圖右鍵定點導引（`飛到這里 (Fly To Here)`）**：
    - 確保模式為 **`GUIDED`**。
-   - 在右側中央大學地圖上（起飛原點半徑 ±3.7m 圍欄內）點擊滑鼠右鍵 $\rightarrow$ 選擇 **`Fly To Here`** $\rightarrow$ 輸入高度（如 `2.5` m）。
+   - 在右側中央大學地圖上（起飛原點半徑 ±3.7m 圍欄內）點擊滑鼠右鍵 $\rightarrow$ 選擇 **`飛到這里 (Fly To Here)`**（簡體/部分版面顯示 `飞到这里`）$\rightarrow$ 輸入高度（如 `2.5` m）。
    - `sim_mavlink_gcs_bridge.py` 會將 WGS84 經緯度換算回局部 ENU 座標並發布至 `/drone/goto_pose`，Gazebo 中的無人機即會轉向並平穩飛往該點定點懸停！
 
-### 6.2 任務航線規劃 (`PLAN` 頁籤)
+### 6.2 任務航線規劃（`飛行計劃 (PLAN)` 頁籤）
 1. **讀取專案預設航線**：
-   - 切換至上方 **`PLAN`** 頁籤 $\rightarrow$ 點擊右側 **`Read WPs`**。
+   - 切換至上方 **`飛行計劃 (PLAN)`** 頁籤 $\rightarrow$ 點擊右側 **`讀取航路 (Read WPs)`**（部分版本顯示 `下载航点`）。
    - 地圖上會立即出現本專案預設的 5 點方形巡航航線（Home + 5 個圍繞 NCU 起飛點的 3D 航點）。
 2. **自訂航線並上傳 Gazebo 執行**：
    - 在地圖起飛點周圍（建議 ±3.5m 範圍內，避免觸發 4m 圍欄夾限）依序點擊新增 3~5 個航點，設定各點相對高度（如 `1.8m ~ 3.0m`）。
-   - 點擊右側 **`Write WPs`**，將航點寫入 `sim_mavlink_gcs_bridge.py` $\rightarrow$ `/drone/patrol_waypoints`。
-   - 切回 **`DATA`** 頁籤，將模式設為 **`AUTO`**，即可看見 Gazebo 無人機照著您在 Mission Planner 畫出的新航線飛行！
+   - 點擊右側 **`寫入航路 (Write WPs)`**（部分版本顯示 `写入航点`），將航點寫入 `sim_mavlink_gcs_bridge.py` $\rightarrow$ `/drone/patrol_waypoints`。
+   - 切回 **`飛行數據 (DATA)`** 頁籤，將模式設為 **`AUTO`**（或點 **`自動 (Auto)`**），即可看見 Gazebo 無人機照著您在 Mission Planner 畫出的新航線飛行！
 
-### 6.3 線上參數檢視與調參 (`CONFIG` 頁籤)
-1. 進入 **`CONFIG` -> `Full Parameter List`**。
-2. 搜尋 `ATC_RAT_RLL_P` 或 `MOT_THST_HOVER`，修改數值後點擊右側 **`Write Params`**。
+### 6.3 線上參數檢視與調參（`配置/調試 (CONFIG)` 頁籤）
+1. 進入 **`配置/調試 (CONFIG)` -> `Full Parameter List`（全部參數表）**。
+2. 點擊 **`搜尋參數 (Find)`** 搜尋 `ATC_RAT_RLL_P` 或 `MOT_THST_HOVER`，修改數值後點擊右側 **`寫入參數 (Write Params)`**。
 3. 數值會透過 ROS 2 `/ardupilot_flight_controller/set_parameters` 服務即時寫入運行中的 200Hz C++ 控制器（可在 `sim.launch.py` 終端機看到 `🔄 [Dynamic Reconfigure] 飛控控制參數已即時更新！`）。
 
 ---
@@ -212,16 +216,24 @@ flowchart LR
                                                                     └── 雙向 UDP 14550 透傳 <==> [Windows Mission Planner]
 ```
 - **為什麼這樣設計？** USB COM 埠在同一時間只能被一個程式打開。透過 `ardupilot_mavlink_bridge.py` 獨佔 `/dev/ttyACM0` 並內建雙向 UDP 14550 透傳，**ROS 2 演算法與 Mission Planner 地面站可以同時連線、互不搶埠**！
-- **啟動指令**：
-  ```bash
-  # 1. Windows PowerShell (管理員) 透傳 USB 至 WSL2
-  powershell -ExecutionPolicy Bypass -File scripts\setup_h7v1_serial.ps1
-
-  # 2. WSL2 開啟權限並啟動實機橋接 (預設已啟用 UDP 14550 透傳)
-  bash scripts/setup_h7v1_serial.sh
-  ros2 launch drone_description hardware_h7v1.launch.py port:=/dev/ttyACM0 baud:=921600
-  ```
-- **Windows Mission Planner**：選 `UDP` -> `Connect` -> `14550`，即可在室內進行加速度計六面校準、馬達測試（**務必拆槳！**）、觀看真實 BMI270 姿態與實機電壓。
+- **啟動指令（含 Gazebo 3D 數位孿生連動）**：
+  - **Windows 一鍵全開（Bridge + ROS 2 + Gazebo 3D Twin + Telemetry HUD + Mission Planner）**：
+    ```powershell
+    powershell -ExecutionPolicy Bypass -File scripts\launch_h7v1_live_suite.ps1
+    ```
+  - **或手動分步啟動**：
+    ```powershell
+    # 1. Windows PowerShell 啟動 COM3 <-> WSL2 /dev/ttyACM0 + UDP 14550 橋接
+    python scripts\h7v1_com_udp_bridge.py --port COM3 --baud 115200
+    ```
+    ```bash
+    # 2. WSL2 啟動實機橋接 + Gazebo 3D 數位孿生 (ALAN X150 + H7V1 即時姿態同步)
+    source /opt/ros/jazzy/setup.bash
+    source ~/.uav_ros_install/setup.bash
+    ros2 launch drone_description hardware_h7v1.launch.py \
+      port:=/dev/ttyACM0 baud:=115200 launch_gazebo_twin:=true twin_profile:=alan_x150_4s
+    ```
+- **Windows Mission Planner**：選 `UDP` -> `Connect` -> `14550`，即可在室內進行加速度計六面校準、馬達測試（**務必拆槳！**）、觀看真實 BMI270 姿態與實機電壓，並同步在 Gazebo 3D 視窗看到實體飛控帶動 `ALAN X150 + H7V1` 3D 模型即時旋轉！
 
 ### 7.2 戶外 / 機載電腦實飛協作模式（雙硬體通道分離）
 實機組裝起飛時，**機載電腦**與 **地面站數傳** 各走獨立硬體串口，彼此硬體隔離更安全：

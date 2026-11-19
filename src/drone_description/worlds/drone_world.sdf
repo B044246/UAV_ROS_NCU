@@ -58,5 +58,15 @@
         </visual>
       </link>
     </model>
+
+    <!-- 國立中央大學 (NCU) 地理球面原點座標 (供 Gazebo NavSat GPS 模擬感測器使用) -->
+    <spherical_coordinates>
+      <surface_model>EARTH_WGS84</surface_model>
+      <world_frame_orientation>ENU</world_frame_orientation>
+      <latitude_deg>24.9678</latitude_deg>
+      <longitude_deg>121.1953</longitude_deg>
+      <elevation>140.0</elevation>
+      <heading_deg>0</heading_deg>
+    </spherical_coordinates>
   </world>
 </sdf>
