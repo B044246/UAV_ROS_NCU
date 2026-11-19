@@ -244,6 +244,10 @@ def main():
     print(f"  [SENSOR] EKF3 Status Flags: 0x{telemetry.get('ekf_flags', 0):04x}")
     print(f"  [SENSOR] M1~M4 PWM (Disarm): {telemetry.get('pwms', [])} µs")
 
+    assert abs(telemetry.get("imu_az", 0.0) - 9.80665) < 1.5, f"BMI270 Z-accel out of range: {telemetry.get('imu_az')}"
+    assert 800.0 < telemetry.get("press_abs_hpa", 0.0) < 1150.0, f"BMP280 pressure out of range: {telemetry.get('press_abs_hpa')}"
+    assert (telemetry.get("ekf_flags", 0) & 0x01) != 0, f"EKF3 attitude bit not set: 0x{telemetry.get('ekf_flags', 0):04x}"
+
     print("\n=== [6/6] 測試飛行模式切換 (STABILIZE / ALT_HOLD) 與桌面裸板安全解鎖/上鎖 (標準 param2=0) ===")
     mode_map = conn.mode_mapping()
     for target_mode in ["ALT_HOLD", "STABILIZE"]:
@@ -253,12 +257,15 @@ def main():
                 mavutil.mavlink.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED,
                 mode_map[target_mode],
             )
+            mode_switched = False
             t0 = time.time()
             while time.time() - t0 < 2.0:
                 hb = conn.recv_match(type="HEARTBEAT", blocking=True, timeout=0.3)
                 if hb and hb.custom_mode == mode_map[target_mode]:
                     print(f"  [PASS] 飛行模式成功切換為: {target_mode} (mode_id={hb.custom_mode})")
+                    mode_switched = True
                     break
+            assert mode_switched, f"Failed to switch mode to {target_mode}"
 
     # 測試桌面裸板標準解鎖 (ARM, param2=0，與 Mission Planner 及 ROS 2 /ardupilot/cmd_arm 完全一致)
     conn.mav.command_long_send(
@@ -285,6 +292,9 @@ def main():
             if any(p > 1000 for p in armed_pwms):
                 break
 
+    assert armed_ok and armed_pwms and any(p > 1000 for p in armed_pwms), (
+        f"Expected ARMED=True and idle PWM > 1000, got ARMED={armed_ok}, PWM={armed_pwms}"
+    )
     print(f"  [PASS] 裸板解鎖狀態: ARMED={armed_ok}, M1~M4 怠速 PWM={armed_pwms} µs")
 
     # 立即上鎖 (DISARM)
@@ -310,6 +320,9 @@ def main():
             if all(p <= 1000 for p in disarmed_pwms):
                 break
 
+    assert disarmed_ok and disarmed_pwms and all(p <= 1000 for p in disarmed_pwms), (
+        f"Expected DISARMED=True and PWM <= 1000, got DISARMED={disarmed_ok}, PWM={disarmed_pwms}"
+    )
     print(f"  [PASS] 裸板上鎖狀態: DISARMED={disarmed_ok}, M1~M4 停止 PWM={disarmed_pwms} µs")
     conn.close()
     print("\n✅ 翔大 SDMODEL H7V1 實體飛控所有硬體與韌體測試全部通過！")

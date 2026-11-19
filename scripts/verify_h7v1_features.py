@@ -37,6 +37,8 @@ def test_ast():
         'src/drone_mission_planner/drone_mission_planner/telemetry_dashboard.py',
         'src/drone_description/launch/hardware_h7v1.launch.py',
         'src/drone_description/launch/sim.launch.py',
+        'scripts/h7v1_com_udp_bridge.py',
+        'scripts/test_and_configure_h7v1_live.py',
     ]
     for f in files:
         py_compile.compile(f, doraise=True)
@@ -85,7 +87,13 @@ def test_quaternion_and_frd_flu_math():
     y_flu = -y_frd
     z_flu = -z_frd
     assert abs(z_flu - 9.80665) < 1e-5, f"FLU Z-accel failed: {z_flu}"
-    print("  [PASS] 歐拉角-四元數可逆性與 FRD->FLU 剛體變換驗證通過")
+
+    # Test bare-board USB power floating ADC pin filtering (voltage=0mV, current=317cA, remaining=77%)
+    v_usb, i_usb, rem_usb, pres_usb = bridge.ArduPilotMavlinkBridge.parse_sys_status_battery(0, 317, 77)
+    assert v_usb == 0.0 and i_usb == 0.0 and rem_usb == 1.0 and pres_usb is False, (
+        f"Floating ADC current not filtered on USB power: {(v_usb, i_usb, rem_usb, pres_usb)}"
+    )
+    print("  [PASS] 歐拉角-四元數可逆性、FRD->FLU 剛體變換與裸板 USB 浮接電流濾波驗證通過")
 
 def test_hardware_pwm_thrust_calculation():
     print("\n=== [Test 4] 驗證實機硬體 PWM (1000~2000µs) 動力與桌面無外部定位解算 ===")

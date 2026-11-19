@@ -210,6 +210,7 @@ class ArduPilotMavlinkBridge(Node):
         self.gps_satellites = 0
         self.rangefinder_dist_m = 0.0
         self._waiting_serial_logged = False
+        self._last_local_pos_time = 0.0
 
         # EKF3 狀態緩存 (ENU 座標系)
         self.enu_x = 0.0
@@ -309,9 +310,9 @@ class ArduPilotMavlinkBridge(Node):
         r_raw = int(remaining_pct)
 
         voltage = (float(v_raw) / 1000.0) if (0 < v_raw < 65535) else 0.0
-        current = (float(c_raw) / 100.0) if c_raw >= 0 else 0.0
-        percentage = (float(r_raw) / 100.0) if (0 <= r_raw <= 100) else 1.0
         present = voltage > 5.0
+        current = (float(c_raw) / 100.0) if (present and c_raw >= 0) else 0.0
+        percentage = (float(r_raw) / 100.0) if (present and 0 <= r_raw <= 100) else 1.0
         return voltage, current, percentage, present
 
     @staticmethod
@@ -518,6 +519,7 @@ class ArduPilotMavlinkBridge(Node):
                 (getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_ATTITUDE', 30), int(1e6 / max(1, self.rate_att))),
                 (getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_SERVO_OUTPUT_RAW', 36), int(1e6 / max(1, self.rate_rc))),
                 (getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_LOCAL_POSITION_NED', 32), int(1e6 / max(1, self.rate_pos))),
+                (getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_VFR_HUD', 74), int(1e6 / max(1, self.rate_ext))),
             ]
             for msg_id, interval_us in stream_intervals:
                 try:
@@ -934,12 +936,20 @@ class ArduPilotMavlinkBridge(Node):
 
             elif mtype == 'LOCAL_POSITION_NED':
                 # NED (x=North, y=East, z=Down) -> ENU (x=East, y=North, z=Up)
+                self._last_local_pos_time = now_sec
                 self.enu_x = float(msg.y)
                 self.enu_y = float(msg.x)
                 self.enu_z = float(-msg.z)
                 self.enu_vx = float(msg.vy)
                 self.enu_vy = float(msg.vx)
                 self.enu_vz = float(-msg.vz)
+
+            elif mtype == 'VFR_HUD':
+                # 當桌面裸板無 GPS / 無外部視覺定位原點時，ArduPilot 不發送 LOCAL_POSITION_NED，
+                # 自動回退使用板載 BMP280 氣壓計 / EKF3 垂直高度 (msg.alt) 與爬升率 (msg.climb)
+                if (now_sec - self._last_local_pos_time) > 1.0:
+                    self.enu_z = float(msg.alt)
+                    self.enu_vz = float(msg.climb)
 
             elif mtype in ('HIGHRES_IMU', 'RAW_IMU', 'SCALED_IMU', 'SCALED_IMU2'):
                 # 解析加速度 (m/s^2) 與角速度 (rad/s) 並轉為 ROS 2 FLU (前-左-上) 機體坐標系
