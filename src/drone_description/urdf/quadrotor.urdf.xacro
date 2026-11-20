@@ -1,81 +1,412 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="quadrotor">
-    <!-- 物理常數設定 -->
-    <xacro:property name="mass" value="1.0" />
-    <xacro:property name="arm_length" value="0.25" />
-    <xacro:property name="body_height" value="0.1" />
+    <!-- ============================================================================== -->
+    <!-- 翔大 H7V1 / Kakute H7 試驗機物理參數規格 (180mm Quad-X 微型穿越/研發無人機)          -->
+    <!-- 實機測量規格數據：                                                              -->
+    <!-- 1. 重量 (Mass)：                                                               -->
+    <!--    - 實機空重 (Dry Weight，不含電池)：132 克 (0.132 kg)                          -->
+    <!--    - 搭配 3S/4S ~650-850mAh 電池 (~88g) 起飛全重 (AUW)：約 220 克 (0.220 kg)      -->
+    <!-- 2. 機身邊長 (Side Length)：13 cm (0.13 m，外廓與前後/左右馬達間距)               -->
+    <!-- 3. 對角線馬達軸距 (Wheelbase Diagonal)：18 cm (0.18 m，對角馬達旋轉中心距)         -->
+    <!-- 4. 對角線含葉片外廓 (Diagonal Span with Blades)：24 cm (0.24 m)                 -->
+    <!-- 5. 葉片半徑 (Propeller Radius)：3.8 cm (0.038 m，7.6 cm / 3.0 吋三葉槳)           -->
+    <!-- 6. 飛控板邊長 (Flight Controller Board Side)：3 cm (0.03 m，標準 30x30mm 規格)  -->
+    <!-- 7. 機身高 (Body Height)：3 cm (0.03 m，碳纖板、電機座與電池緊湊堆疊高度)         -->
+    <!--                                                                                -->
+    <!-- 架構設計：所有幾何與物理參數皆宣告為 xacro:arg，支援未來更換機型時無縫覆寫。      -->
+    <!-- ============================================================================== -->
+
+    <!-- 可配置參數宣告 (Xacro Arguments - 支援未來新機型與硬體裝備動態傳參覆寫) -->
+    <xacro:arg name="dry_mass" default="0.132" />
+    <xacro:arg name="battery_mass" default="0.088" />
+    <xacro:arg name="prop_mass" default="0.002" />
+    <xacro:arg name="frame_side" default="0.13" />
+    <xacro:arg name="wheelbase_diag" default="0.18" />
+    <xacro:arg name="prop_diag_span" default="0.24" />
+    <xacro:arg name="prop_radius" default="0.038" />
+    <xacro:arg name="fc_board_size" default="0.03" />
+    <xacro:arg name="body_height" default="0.03" />
+    <xacro:arg name="fuselage_width" default="0.045" />
+    <xacro:arg name="battery_length" default="0.060" />
+    <xacro:arg name="battery_width" default="0.032" />
+    <xacro:arg name="battery_height" default="0.022" />
+    <xacro:arg name="battery_top_mount" default="false" />
+    <xacro:arg name="use_cad_mesh" default="false" />
+    <xacro:arg name="cad_mesh_uri" default="file://$(find drone_description)/meshes/alan_x150_h7v1_assembly.glb" />
+    <xacro:arg name="cad_mesh_z_offset" default="-0.0175" />
+    <xacro:arg name="camera_x" default="0.0305" />
+    <xacro:arg name="camera_z" default="0.015" />
+    <xacro:arg name="camera_pitch" default="-0.2618" />
+    <xacro:arg name="enable_fpv_camera" default="true" />
+    <xacro:arg name="enable_barometer" default="true" />
+    <xacro:arg name="enable_magnetometer" default="false" />
+    <xacro:arg name="enable_gps" default="false" />
+    <xacro:arg name="enable_rangefinder" default="false" />
+    <xacro:arg name="kinematic_twin" default="false" />
+
+    <!-- 內部物理計算常數 (Properties) -->
+    <xacro:property name="dry_mass" value="$(arg dry_mass)" />
+    <xacro:property name="battery_mass" value="$(arg battery_mass)" />
+    <xacro:property name="total_mass" value="${dry_mass + battery_mass}" />
+    <!-- 4 顆 3 吋槳單顆質量 (預設 2g；Gemfan Hurricane 3020-3 實機為 1.3g) -->
+    <xacro:property name="prop_mass" value="$(arg prop_mass)" />
+    <xacro:property name="base_mass" value="${total_mass - 4 * prop_mass}" />
+
+    <xacro:property name="frame_side" value="$(arg frame_side)" />
+    <xacro:property name="wheelbase_diag" value="$(arg wheelbase_diag)" />
+    <xacro:property name="prop_diag_span" value="$(arg prop_diag_span)" />
+    <xacro:property name="prop_radius" value="$(arg prop_radius)" />
+    <xacro:property name="fc_board_size" value="$(arg fc_board_size)" />
+    <xacro:property name="body_height" value="$(arg body_height)" />
+    <xacro:property name="fuselage_width" value="$(arg fuselage_width)" />
+    <xacro:property name="battery_length" value="$(arg battery_length)" />
+    <xacro:property name="battery_width" value="$(arg battery_width)" />
+    <xacro:property name="battery_height" value="$(arg battery_height)" />
+    <xacro:property name="battery_top_mount_val" value="$(arg battery_top_mount)" />
+    <xacro:property name="use_cad_mesh_val" value="$(arg use_cad_mesh)" />
+    <xacro:property name="cad_mesh_uri_val" value="$(arg cad_mesh_uri)" />
+    <xacro:property name="cad_mesh_z_offset_val" value="$(arg cad_mesh_z_offset)" />
+    <xacro:property name="camera_x_val" value="$(arg camera_x)" />
+    <xacro:property name="camera_z_val" value="$(arg camera_z)" />
+    <xacro:property name="camera_pitch_val" value="$(arg camera_pitch)" />
+    <xacro:property name="enable_fpv_camera_val" value="$(arg enable_fpv_camera)" />
+    <xacro:property name="enable_barometer_val" value="$(arg enable_barometer)" />
+    <xacro:property name="enable_magnetometer_val" value="$(arg enable_magnetometer)" />
+    <xacro:property name="enable_gps_val" value="$(arg enable_gps)" />
+    <xacro:property name="enable_rangefinder_val" value="$(arg enable_rangefinder)" />
+    <xacro:property name="kinematic_twin_val" value="$(arg kinematic_twin)" />
+
+    <!-- 對角半徑 r = wheelbase / 2 = 0.09m；45度 X 構型座標: x = y = r * cos(45°) = r * 0.70710678 ≈ 0.06364m -->
+    <xacro:property name="motor_offset_r" value="${wheelbase_diag / 2.0}" />
+    <xacro:property name="motor_x" value="${motor_offset_r * 0.70710678}" />
+    <xacro:property name="motor_y" value="${motor_offset_r * 0.70710678}" />
+
+    <!-- 慣性張量計算 (主慣性軸對角化，消除非對角慣性積交叉動態干擾) -->
+    <!-- Ixx = Iyy = m/12 * (side^2 + height^2) ≈ 3.14e-4 kg·m^2 -->
+    <!-- Izz = m/12 * (side^2 + side^2) ≈ 5.97e-4 kg·m^2 -->
+    <xacro:property name="ixx" value="${base_mass / 12.0 * (frame_side * frame_side + body_height * body_height)}" />
+    <xacro:property name="iyy" value="${base_mass / 12.0 * (frame_side * frame_side + body_height * body_height)}" />
+    <xacro:property name="izz" value="${base_mass / 12.0 * (frame_side * frame_side + frame_side * frame_side)}" />
 
     <!-- 基礎機身 (Base Link) -->
     <link name="base_link">
-        <visual>
-            <geometry><box size="${arm_length*2} ${arm_length*2} ${body_height}"/></geometry>
-            <material name="blue"><color rgba="0 0 1 1"/></material>
-        </visual>
+        <xacro:if value="${use_cad_mesh_val}">
+            <!-- 實機 1:1 Inventor 原生 CAD 組合件 (含 ALAN X150 V5 碳纖機架、H7V1 飛塔、無刷馬達、3吋三葉槳、FPV 鏡頭) -->
+            <visual>
+                <origin xyz="0 0 ${cad_mesh_z_offset_val}" rpy="0 0 0"/>
+                <geometry><mesh filename="${cad_mesh_uri_val}" scale="1 1 1"/></geometry>
+            </visual>
+        </xacro:if>
+        <xacro:unless value="${use_cad_mesh_val}">
+            <!-- 機身中心碳纖主板視覺 (中央航電與機腹電池固定板) -->
+            <visual>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry><box size="${fuselage_width} ${fuselage_width} 0.003"/></geometry>
+                <material name="carbon_fiber"><color rgba="0.18 0.18 0.18 1.0"/></material>
+            </visual>
+            <!-- 45度 X 型對角延伸機臂 (前左至後右) -->
+            <visual>
+                <origin xyz="0 0 0" rpy="0 0 0.785398"/>
+                <geometry><box size="${wheelbase_diag} 0.014 0.004"/></geometry>
+                <material name="arm_carbon"><color rgba="0.12 0.12 0.12 1.0"/></material>
+            </visual>
+            <!-- 45度 X 型對角延伸機臂 (後左至前右) -->
+            <visual>
+                <origin xyz="0 0 0" rpy="0 0 -0.785398"/>
+                <geometry><box size="${wheelbase_diag} 0.014 0.004"/></geometry>
+                <material name="arm_carbon"><color rgba="0.12 0.12 0.12 1.0"/></material>
+            </visual>
+        </xacro:unless>
+
+        <!-- LiPo 電池視覺 (支援頂部斜板固定或機腹吊掛，尺寸與實機電池一致) -->
+        <xacro:if value="${battery_top_mount_val}">
+            <visual>
+                <!-- 沿 -13.3° (0.2325 rad) 斜頂板外法線方向放置於頂板上表面 (Z_cad=0.0350)，避免穿模 -->
+                <origin xyz="${0.003 + 0.2304 * (battery_height / 2.0)} 0 ${cad_mesh_z_offset_val + 0.0350 + 0.9731 * (battery_height / 2.0)}" rpy="0 0.2325 0"/>
+                <geometry><box size="${battery_length} ${battery_width} ${battery_height}"/></geometry>
+                <material name="lipo_yellow"><color rgba="0.85 0.75 0.15 1.0"/></material>
+            </visual>
+        </xacro:if>
+        <xacro:unless value="${battery_top_mount_val}">
+            <visual>
+                <origin xyz="0 0 -0.014" rpy="0 0 0"/>
+                <geometry><box size="${battery_length} ${battery_width} ${battery_height}"/></geometry>
+                <material name="lipo_yellow"><color rgba="0.85 0.75 0.15 1.0"/></material>
+            </visual>
+        </xacro:unless>
+
+        <!-- 物理碰撞箱 (包絡中央機身本體，確保與 3 吋旋翼保留正淨間隙) -->
         <collision>
-            <geometry><box size="0.2 0.2 ${body_height}"/></geometry>
+            <origin xyz="0 0 0" rpy="0 0 0"/>
+            <geometry><box size="${fuselage_width} ${fuselage_width} ${body_height}"/></geometry>
         </collision>
+        <!-- 嚴格物理慣性矩陣 -->
         <inertial>
-            <mass value="${mass}"/>
-            <inertia ixx="${mass / 12.0 * (arm_length*arm_length + body_height*body_height)}" ixy="0.0" ixz="0.0"
-                     iyy="${mass / 12.0 * (arm_length*arm_length + body_height*body_height)}" iyz="0.0"
-                     izz="${mass / 12.0 * (arm_length*arm_length + arm_length*arm_length)}"/>
+            <origin xyz="0 0 0" rpy="0 0 0"/>
+            <mass value="${base_mass}"/>
+            <inertia ixx="${ixx}" ixy="0.0" ixz="0.0"
+                     iyy="${iyy}" iyz="0.0"
+                     izz="${izz}"/>
         </inertial>
     </link>
 
-    <!-- 定義 4 個螺旋槳的巨集 (Macro) -->
-    <xacro:macro name="propeller" params="name x y">
-        <link name="${name}_link">
+    <!-- 翔大 H7V1 / Kakute H7 飛控板視覺 (僅在非 CAD 網格模式繪製簡化綠板) -->
+    <xacro:unless value="${use_cad_mesh_val}">
+        <link name="fc_board_link">
             <visual>
-                <geometry><cylinder radius="0.1" length="0.02"/></geometry>
-                <material name="black"><color rgba="0.1 0.1 0.1 1"/></material>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry><box size="${fc_board_size} ${fc_board_size} 0.003"/></geometry>
+                <material name="fc_pcb_green"><color rgba="0.05 0.60 0.25 1.0"/></material>
             </visual>
+        </link>
+        <joint name="fc_board_joint" type="fixed">
+            <parent link="base_link"/>
+            <child link="fc_board_link"/>
+            <origin xyz="0 0 ${body_height/2.0 + 0.002}" rpy="0 0 0"/>
+        </joint>
+    </xacro:unless>
+
+    <!-- 定義 4 個螺旋槳與馬達的巨集 (Macro) -->
+    <!-- axis_xyz 微傾約 2.8 度，使 X 配置四軸螺旋槳產生對稱的空氣動力反扭矩 (Yaw Torque) -->
+    <xacro:macro name="propeller" params="name x y rpy:='0 0 0' axis_xyz:='0 0 1'">
+        <link name="${name}_link">
+            <xacro:unless value="${use_cad_mesh_val}">
+                <!-- 3 吋旋翼視覺 (半徑 3.8 cm = 0.038 m) -->
+                <visual>
+                    <origin xyz="0 0 0" rpy="0 0 0"/>
+                    <geometry><cylinder radius="${prop_radius}" length="0.004"/></geometry>
+                    <material name="prop_translucent"><color rgba="0.1 0.1 0.1 0.8"/></material>
+                </visual>
+                <!-- 微型無刷馬達定子視覺 -->
+                <visual>
+                    <origin xyz="0 0 -0.008" rpy="0 0 0"/>
+                    <geometry><cylinder radius="0.009" length="0.012"/></geometry>
+                    <material name="motor_bell"><color rgba="0.2 0.35 0.7 1.0"/></material>
+                </visual>
+            </xacro:unless>
             <inertial>
-                <mass value="0.05"/>
-                <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0002"/>
+                <mass value="${prop_mass}"/>
+                <inertia ixx="0.00000072" ixy="0" ixz="0"
+                         iyy="0.00000072" iyz="0"
+                         izz="0.00000144"/>
             </inertial>
         </link>
-        <joint name="${name}_joint" type="revolute">
+        <joint name="${name}_joint" type="fixed">
             <parent link="base_link"/>
             <child link="${name}_link"/>
-            <origin xyz="${x} ${y} 0.06" rpy="0 0 0"/>
-            <axis xyz="0 0 1"/>
-            <limit lower="-10000" upper="10000" effort="100" velocity="1000"/>
+            <origin xyz="${x} ${y} ${body_height/2.0 + 0.008}" rpy="${rpy}"/>
+            <axis xyz="${axis_xyz}"/>
         </joint>
-    </xacro:macro>
-
-    <!-- 生成 4 個螺旋槳 (X 配置) -->
-    <!-- rotor_0: 前左 (Front-Left) -->
-    <xacro:propeller name="rotor_0" x="${arm_length}" y="${arm_length}" />
-    <!-- rotor_1: 後左 (Rear-Left) -->
-    <xacro:propeller name="rotor_1" x="-${arm_length}" y="${arm_length}" />
-    <!-- rotor_2: 後右 (Rear-Right) -->
-    <xacro:propeller name="rotor_2" x="-${arm_length}" y="-${arm_length}" />
-    <!-- rotor_3: 前右 (Front-Right) -->
-    <xacro:propeller name="rotor_3" x="${arm_length}" y="-${arm_length}" />
-
-    <!-- Gazebo 物理推進器外掛 (將訊號轉化為真實升力) -->
-    <xacro:macro name="gazebo_thruster" params="name">
-        <gazebo>
-            <plugin filename="gz-sim-thruster-system" name="gz::sim::systems::Thruster">
-                <joint_name>${name}_joint</joint_name>
-                <!-- 相對模型頻道名稱，Gazebo 將註冊為 /quadrotor/cmd_thrust_${name} (直接輸入牛頓推力) -->
-                <topic>cmd_thrust_${name}</topic>
-            </plugin>
+        <gazebo reference="${name}_joint">
+            <preserveFixedJoint>true</preserveFixedJoint>
         </gazebo>
     </xacro:macro>
 
-    <!-- 掛載四顆馬達推進器 -->
-    <xacro:gazebo_thruster name="rotor_0" />
-    <xacro:gazebo_thruster name="rotor_1" />
-    <xacro:gazebo_thruster name="rotor_2" />
-    <xacro:gazebo_thruster name="rotor_3" />
+    <!-- 生成 4 個螺旋槳 (X 配置，微偏軸切向反扭矩平衡) -->
+    <!-- rotor_0: 前左 (+x, +y) CCW 扭矩 -->
+    <xacro:propeller name="rotor_0" x="${motor_x}" y="${motor_y}" rpy="-0.05 -0.05 0" axis_xyz="-0.05 0.05 0.9975" />
+    <!-- rotor_1: 後左 (-x, +y) CW 扭矩 -->
+    <xacro:propeller name="rotor_1" x="-${motor_x}" y="${motor_y}" rpy="-0.05 0.05 0" axis_xyz="0.05 0.05 0.9975" />
+    <!-- rotor_2: 後右 (-x, -y) CCW 扭矩 -->
+    <xacro:propeller name="rotor_2" x="-${motor_x}" y="-${motor_y}" rpy="0.05 0.05 0" axis_xyz="0.05 -0.05 0.9975" />
+    <!-- rotor_3: 前右 (+x, -y) CW 扭矩 -->
+    <xacro:propeller name="rotor_3" x="${motor_x}" y="-${motor_y}" rpy="0.05 -0.05 0" axis_xyz="-0.05 -0.05 0.9975" />
 
-    <!-- Gazebo 里程計/姿態狀態反饋外掛 (輸出真實位置與姿態給 ROS 2 飛控控制器) -->
-    <gazebo>
-        <plugin filename="gz-sim-odometry-publisher-system" name="gz::sim::systems::OdometryPublisher">
-            <odom_frame>odom</odom_frame>
-            <robot_base_frame>base_link</robot_base_frame>
-            <dimensions>3</dimensions>
-        </plugin>
-    </gazebo>
+    <!-- 數位孿生 (Digital Twin) 模式：固定為靜態視覺剛體並停用虛擬物理感測器，避免與實機 /odom、/imu/data 衝突 -->
+    <xacro:if value="${kinematic_twin_val}">
+        <gazebo>
+            <static>true</static>
+        </gazebo>
+    </xacro:if>
+
+    <xacro:unless value="${kinematic_twin_val}">
+        <!-- Gazebo 物理推進器外掛 (將訊號轉化為真實升力) -->
+        <xacro:macro name="gazebo_thruster" params="name">
+            <gazebo>
+                <plugin filename="gz-sim-thruster-system" name="gz::sim::systems::Thruster">
+                    <joint_name>${name}_joint</joint_name>
+                    <!-- 相對模型頻道名稱，Gazebo 將註冊為 /quadrotor/cmd_thrust_${name} (直接輸入牛頓推力) -->
+                    <topic>cmd_thrust_${name}</topic>
+                    <p_gain>0.0</p_gain>
+                    <i_gain>0.0</i_gain>
+                    <d_gain>0.0</d_gain>
+                </plugin>
+            </gazebo>
+        </xacro:macro>
+
+        <!-- 掛載四顆馬達推進器 -->
+        <xacro:gazebo_thruster name="rotor_0" />
+        <xacro:gazebo_thruster name="rotor_1" />
+        <xacro:gazebo_thruster name="rotor_2" />
+        <xacro:gazebo_thruster name="rotor_3" />
+
+        <!-- Gazebo 里程計/姿態狀態反饋外掛 (輸出真實位置與姿態給 ROS 2 飛控控制器) -->
+        <gazebo>
+            <plugin filename="gz-sim-odometry-publisher-system" name="gz::sim::systems::OdometryPublisher">
+                <odom_frame>odom</odom_frame>
+                <robot_base_frame>base_link</robot_base_frame>
+                <dimensions>3</dimensions>
+            </plugin>
+        </gazebo>
+    </xacro:unless>
+
+    <!-- 穿越機前視 FPV 鏡頭 (FPV Camera Link & Joint) -->
+    <xacro:if value="${enable_fpv_camera_val}">
+        <link name="camera_link">
+            <xacro:unless value="${use_cad_mesh_val}">
+                <visual>
+                    <geometry><box size="0.015 0.015 0.015"/></geometry>
+                    <material name="red"><color rgba="1.0 0.1 0.1 1.0"/></material>
+                </visual>
+                <collision>
+                    <geometry><box size="0.015 0.015 0.015"/></geometry>
+                </collision>
+            </xacro:unless>
+            <inertial>
+                <mass value="0.005"/>
+                <inertia ixx="0.0000001" ixy="0" ixz="0" iyy="0.0000001" iyz="0" izz="0.0000001"/>
+            </inertial>
+        </link>
+        <joint name="camera_joint" type="fixed">
+            <parent link="base_link"/>
+            <child link="camera_link"/>
+            <!-- 穿越機鏡頭安裝於機身前方，預設仰角 15 度 (-0.2618 rad) -->
+            <origin xyz="${camera_x_val} 0 ${camera_z_val}" rpy="0 ${camera_pitch_val} 0"/>
+        </joint>
+
+        <!-- Gazebo FPV 相機感測器 (輸出即時第一人稱視角 640x480 @ 30fps) -->
+        <gazebo reference="camera_link">
+            <sensor name="fpv_camera" type="camera">
+                <camera>
+                    <horizontal_fov>1.5708</horizontal_fov>
+                    <image>
+                        <width>640</width>
+                        <height>480</height>
+                        <format>R8G8B8</format>
+                    </image>
+                    <clip>
+                        <near>0.05</near>
+                        <far>300</far>
+                    </clip>
+                </camera>
+                <always_on>1</always_on>
+                <update_rate>30</update_rate>
+                <visualize>true</visualize>
+                <topic>/camera/image_raw</topic>
+                <gz_frame_id>camera_link</gz_frame_id>
+            </sensor>
+        </gazebo>
+    </xacro:if>
+
+    <!-- Gazebo IMU 感測器 (對應 H7V1 板載 BMI270，輸出 100Hz 機體加速度與角速度；數位孿生模式停用) -->
+    <xacro:unless value="${kinematic_twin_val}">
+        <gazebo reference="base_link">
+            <sensor name="imu_sensor" type="imu">
+                <always_on>1</always_on>
+                <update_rate>100</update_rate>
+                <visualize>true</visualize>
+                <topic>/imu/data</topic>
+                <gz_frame_id>base_link</gz_frame_id>
+            </sensor>
+        </gazebo>
+        <gazebo>
+            <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu">
+            </plugin>
+        </gazebo>
+    </xacro:unless>
+
+    <!-- Gazebo 氣壓計感測器 (對應 H7V1 板載 BMP280，輸出 50Hz 大氣壓力) -->
+    <xacro:if value="${enable_barometer_val}">
+        <gazebo reference="base_link">
+            <sensor name="baro_sensor" type="air_pressure">
+                <always_on>1</always_on>
+                <update_rate>50</update_rate>
+                <topic>/baro/pressure</topic>
+                <gz_frame_id>base_link</gz_frame_id>
+            </sensor>
+        </gazebo>
+        <gazebo>
+            <plugin filename="gz-sim-air-pressure-system" name="gz::sim::systems::AirPressure">
+            </plugin>
+        </gazebo>
+    </xacro:if>
+
+    <!-- 可選外掛感測器 1：外接磁羅盤 (Magnetometer，H7V1 無內建羅盤，加裝外接 GPS+羅盤時開啟) -->
+    <xacro:if value="${enable_magnetometer_val}">
+        <gazebo reference="base_link">
+            <sensor name="mag_sensor" type="magnetometer">
+                <always_on>1</always_on>
+                <update_rate>50</update_rate>
+                <topic>/mag/data</topic>
+                <gz_frame_id>base_link</gz_frame_id>
+            </sensor>
+        </gazebo>
+        <gazebo>
+            <plugin filename="gz-sim-magnetometer-system" name="gz::sim::systems::Magnetometer">
+            </plugin>
+        </gazebo>
+    </xacro:if>
+
+    <!-- 可選外掛感測器 2：外接 GPS / GNSS (NavSat) -->
+    <xacro:if value="${enable_gps_val}">
+        <gazebo reference="base_link">
+            <sensor name="navsat_sensor" type="navsat">
+                <always_on>1</always_on>
+                <update_rate>10</update_rate>
+                <topic>/gps/fix</topic>
+                <gz_frame_id>base_link</gz_frame_id>
+            </sensor>
+        </gazebo>
+        <gazebo>
+            <plugin filename="gz-sim-navsat-system" name="gz::sim::systems::NavSat">
+            </plugin>
+        </gazebo>
+    </xacro:if>
+
+    <!-- 可選外掛感測器 3：下視 ToF 雷射定高/光流測距模組 (Rangefinder) -->
+    <xacro:if value="${enable_rangefinder_val}">
+        <link name="rangefinder_link">
+            <inertial>
+                <mass value="0.002"/>
+                <inertia ixx="0.00000005" ixy="0" ixz="0" iyy="0.00000005" iyz="0" izz="0.00000005"/>
+            </inertial>
+        </link>
+        <joint name="rangefinder_joint" type="fixed">
+            <parent link="base_link"/>
+            <child link="rangefinder_link"/>
+            <origin xyz="0 0 ${-body_height/2.0}" rpy="0 1.5708 0"/>
+        </joint>
+        <gazebo reference="rangefinder_link">
+            <sensor name="rangefinder_sensor" type="gpu_lidar">
+                <always_on>1</always_on>
+                <update_rate>30</update_rate>
+                <topic>/rangefinder/scan</topic>
+                <gz_frame_id>rangefinder_link</gz_frame_id>
+                <ray>
+                    <scan>
+                        <horizontal>
+                            <samples>1</samples>
+                            <resolution>1</resolution>
+                            <min_angle>0</min_angle>
+                            <max_angle>0</max_angle>
+                        </horizontal>
+                    </scan>
+                    <range>
+                        <min>0.03</min>
+                        <max>12.0</max>
+                        <resolution>0.005</resolution>
+                    </range>
+                </ray>
+            </sensor>
+        </gazebo>
+    </xacro:if>
+
+    <!-- Sensors System (驅動 FPV 相機與下視 ToF 測距儀) -->
+    <xacro:if value="${enable_fpv_camera_val or enable_rangefinder_val}">
+        <gazebo>
+            <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+                <render_engine>ogre2</render_engine>
+            </plugin>
+        </gazebo>
+    </xacro:if>
 </robot>

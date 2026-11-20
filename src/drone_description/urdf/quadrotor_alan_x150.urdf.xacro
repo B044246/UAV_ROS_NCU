@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="quadrotor_alan_x150">
+    <!-- ============================================================================== -->
+    <!-- 台灣翔大 SDMODEL ALAN X150 V5 + H7V1 + GEPRC 4S 850mAh + SPEEDX2 1404 3850KV   -->
+    <!-- 實機硬體裝備清單（對齊 組件資訊.docx）：                                         -->
+    <!-- - 機架 (Frame)        : SDMODEL ALAN X150 V5 (150mm True-X, 拓寬 40mm 航電艙)   -->
+    <!-- - 飛控 (FC)           : SDMODEL H7V1 (STM32H743 480MHz, BMI270+BMP280, AT7456E)-->
+    <!-- - 電源板 (PDB)        : SDMODEL H7V1 / H7V2 專用電源板 (2-6S, 120A, 30.5x30.5) -->
+    <!-- - 電調 (4-in-1 ESC)   : SEQURE E70 G2 70A AM32 (2-8S, 17.5g, 30.5x30.5mm)      -->
+    <!-- - 馬達 (Motors)       : 4x GEPRC SPEEDX2 1404 3850KV (9N12P, 10.5g/顆, 160W)  -->
+    <!-- - 螺旋槳 (Propellers) : 4x Gemfan Hurricane 3020-3 3吋三葉槳 (76.5mm, 1.3g/顆) -->
+    <!-- - 電池 (Battery)      : GEPRC Storm2.0 4S 850mAh 150C LiPo (99g, 60x30x30mm)   -->
+    <!-- - 接收機 (Receiver)   : RadioMaster XR2 Nano 2.4GHz ExpressLRS                 -->
+    <!-- - 總起飛重 (AUW)      : 145g 空重 + 99g 電池 = 244g (0.244 kg, 懸停推力 2.393N)-->
+    <!-- ============================================================================== -->
+
+    <xacro:arg name="dry_mass" default="0.145" />
+    <xacro:arg name="battery_mass" default="0.099" />
+    <xacro:arg name="prop_mass" default="0.0013" />
+    <xacro:arg name="frame_side" default="0.106" />
+    <xacro:arg name="wheelbase_diag" default="0.150" />
+    <xacro:arg name="prop_diag_span" default="0.227" />
+    <xacro:arg name="prop_radius" default="0.03825" />
+    <xacro:arg name="fc_board_size" default="0.036" />
+    <xacro:arg name="body_height" default="0.035" />
+    <xacro:arg name="fuselage_width" default="0.044" />
+    <xacro:arg name="battery_length" default="0.060" />
+    <xacro:arg name="battery_width" default="0.030" />
+    <xacro:arg name="battery_height" default="0.030" />
+    <xacro:arg name="battery_top_mount" default="true" />
+    <xacro:arg name="use_cad_mesh" default="true" />
+    <xacro:arg name="cad_mesh_uri" default="file://$(find drone_description)/meshes/alan_x150_h7v1_assembly.glb" />
+    <xacro:arg name="cad_mesh_z_offset" default="-0.0175" />
+    <xacro:arg name="camera_x" default="0.036" />
+    <xacro:arg name="camera_z" default="-0.0017" />
+    <xacro:arg name="camera_pitch" default="-0.2618" />
+    <xacro:arg name="enable_fpv_camera" default="true" />
+    <xacro:arg name="enable_barometer" default="true" />
+    <xacro:arg name="enable_magnetometer" default="false" />
+    <xacro:arg name="enable_gps" default="false" />
+    <xacro:arg name="enable_rangefinder" default="false" />
+    <xacro:arg name="kinematic_twin" default="false" />
+
+    <xacro:include filename="quadrotor.urdf.xacro" />
+</robot>

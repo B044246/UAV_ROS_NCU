@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>ardupilot_drone_core</name>
+  <version>1.0.0</version>
+  <description>
+    ArduPilot (ArduCopter) Flight Control System Integration for ROS 2 &amp; Gazebo.
+    Includes AC_AttitudeControl_Multi (Quaternion sqrt_controller + Angular Rate PID)
+    and AP_MotorsMatrix (Roll/Pitch Priority Desaturation), plus MAVLink/SITL bridge.
+  </description>
+  <maintainer email="borg0424@gmail.com">root</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>rclpy</depend>
+  <depend>std_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>sensor_msgs</depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

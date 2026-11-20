@@ -1,0 +1,48 @@
+ardupilot_flight_controller:
+  ros__parameters:
+    # =====================================================================
+    # SDMODEL ALAN X150 V5 + H7V1 + PDB + SEQURE E70 G2 70A
+    # + GEPRC SPEEDX2 1404 3850KV + Gemfan 3020-3 + GEPRC Storm2.0 4S 850mAh
+    # AUW = 0.244 kg (145g 空重 + 99g 4S 電池) | 150mm 軸距 | 76.5mm 3吋三葉槳
+    # =====================================================================
+
+    # ArduCopter AC_AttitudeControl_Multi 姿態外環參數 (Angle -> Rate)
+    ATC_ANG_RLL_P: 4.5        # 150mm 機架角度外環 P 增益
+    ATC_ANG_PIT_P: 4.5
+    ATC_ANG_YAW_P: 3.0
+    ATC_ACCEL_R_MAX: 28.0     # 150mm 3吋 4S 機架角加速度上限 (rad/s^2)
+    ATC_ACCEL_P_MAX: 28.0
+    ATC_ACCEL_Y_MAX: 9.0
+
+    # ArduCopter AC_PID 角速度內環參數 (依 150mm 0.25kg 慣量 Ixx=Iyy≈2.54e-4 kg·m^2 標定)
+    ATC_RAT_RLL_P: 0.022      # 滾轉角速度比例增益
+    ATC_RAT_RLL_I: 0.007      # 滾轉角速度積分增益
+    ATC_RAT_RLL_D: 0.0007     # 滾轉角速度微分增益
+    ATC_RAT_RLL_IMAX: 0.05    # 滾轉積分抗飽和上限 (N·m)
+    ATC_RAT_RLL_FLTD: 25.0    # 微分項 PT1 低通濾波器截止頻率 (Hz)
+    ATC_RAT_RLL_AFF: 0.0004   # 目標角加速度前饋增益 (N·m/(rad/s^2))
+
+    ATC_RAT_PIT_P: 0.022
+    ATC_RAT_PIT_I: 0.007
+    ATC_RAT_PIT_D: 0.0007
+    ATC_RAT_PIT_IMAX: 0.05
+    ATC_RAT_PIT_FLTD: 25.0
+    ATC_RAT_PIT_AFF: 0.0004
+
+    ATC_RAT_YAW_P: 0.22
+    ATC_RAT_YAW_I: 0.02
+    ATC_RAT_YAW_D: 0.00
+    ATC_RAT_YAW_IMAX: 0.05
+    ATC_RAT_YAW_FLTE: 5.0
+
+    # AP_MotorsMatrix 電機混控與 GEPRC SPEEDX2 1404 3850KV (4S + Gemfan 3020-3) 懸停推力
+    MOT_THST_HOVER: 2.393     # 標稱懸停總推力 (N, 0.244 kg * 9.80665 m/s^2 ≈ 2.393 N)
+    MOT_HOVER_LEARN: true     # 啟用線上自適應懸停推力學習器 (HoverThrustLearner)
+    MOT_MAX_THRUST: 4.2       # GEPRC SPEEDX2 1404 3850KV (4S + Gemfan 3020-3) 單顆可用最大推力上限 (N)
+    MOT_YAW_HEADROOM: 0.25    # 偏航力矩優先度餘量
+    MOT_THST_HEADROOM: 0.85   # 基礎油門上限比例 (預留 15% 姿態餘裕)
+    MOT_SPIN_MIN: 0.045       # 解鎖後最低保底怠速推力 (N)
+    MOT_SPIN_ARM: 0.025       # SPIN_WHEN_ARMED 地面怠速推力 (N)
+    MOT_SPOOL_TIME: 0.35      # SEQURE E70 G2 70A AM32 軟啟動斜坡時間 (s)
+    MOT_SLEW_ALPHA: 0.45      # 轉子慣性平滑係數
+    AUTO_ARM_ON_START: true   # 啟動時預設自動解鎖
