@@ -32,8 +32,8 @@ if (-not $h7v1Port) {
     Write-Host "✅ 偵測到翔大 H7V1 飛控板位於 $h7v1Port" -ForegroundColor Green
 }
 
-# 2. 確保 WSL2 /dev/ttyACM0 PTY 守護程序運作中，並清理舊的衝突行程
-wsl -d Ubuntu-24.04 -- bash -lc "pkill -f '[h]ardware_h7v1.launch.py' || true; pkill -f '[a]rdupilot_mavlink_bridge.py' || true; pkill -f '[g]azebo_h7v1_twin.py' || true; pkill -f '[t]elemetry_dashboard' || true; pkill -f '[p]arameter_bridge' || true; pkill -f '[r]obot_state_publisher' || true; pkill -f '[g]z sim' || true; sleep 0.6; if [ ! -e /dev/ttyACM0 ]; then sudo -n systemctl restart h7v1-wsl-pty.service 2>/dev/null || true; fi"
+# 2. 確保 WSL2 /dev/ttyACM0 PTY 守護程序運作中，並清理舊的衝突行程 (含虛擬飛控模擬)
+wsl -d Ubuntu-24.04 -- bash -lc "pkill -f '([h]ardware_h7v1\.launch\.py|[s]im\.launch\.py|[a]rdupilot_mavlink_bridge\.py|[s]im_mavlink_gcs_bridge\.py|[g]azebo_h7v1_twin\.py|[f]light_controller_node|[m]ission_planner|[m]otor_bridge|[t]elemetry_dashboard|[t]eleop_keyboard|[p]arameter_bridge|[r]obot_state_publisher|[r]qt_image_view|[g]z sim)' || true; sleep 0.6; pkill -9 -f '([h]ardware_h7v1\.launch\.py|[s]im\.launch\.py|[a]rdupilot_mavlink_bridge\.py|[s]im_mavlink_gcs_bridge\.py|[g]azebo_h7v1_twin\.py|[f]light_controller_node|[m]ission_planner|[m]otor_bridge|[t]elemetry_dashboard|[t]eleop_keyboard|[p]arameter_bridge|[r]obot_state_publisher|[r]qt_image_view|[g]z sim)' || true; if [ ! -e /dev/ttyACM0 ]; then sudo -n systemctl restart h7v1-wsl-pty.service 2>/dev/null || true; fi"
 
 # 3. 關閉舊的 Windows h7v1_com_udp_bridge.py (避免搶佔 COM 埠)
 $existingHub = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
