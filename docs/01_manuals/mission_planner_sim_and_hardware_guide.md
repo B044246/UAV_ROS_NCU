@@ -43,7 +43,7 @@
 | 模擬方案 | 架構組合 | 優點 | 限制與適用時機 |
 | :--- | :--- | :--- | :--- |
 | **方案一：本專案 Gazebo + ROS 2 + Mission Planner** *(推薦主力)* | `sim.launch.py`（Gazebo Harmonic + 200Hz C++ 內環 + 50Hz ROS 導航）+ **`sim_mavlink_gcs_bridge.py`** ↔ Windows Mission Planner (UDP 14550) | **開箱即用！** 直接共用本專案 180mm 試驗機 URDF 物理模型、FPV 鏡頭 `/camera/image_raw`，同時支援 Mission Planner 的 HUD、中央大學衛星地圖、`Fly To Here`、`Write WPs` 航線與 `PID` 線上調參 | 飛控為本專案 C++ 仿 ArduPilot 雙閉環核心（非原版 ArduCopter 數百項 Pre-Arm 檢查）；**最適用演算法整合與專題整體測試** |
-| **方案二：Mission Planner 內建 ArduCopter SITL** | Windows Mission Planner 內建 **[Simulation]** 頁籤 (`Multirotor`) | **零 Linux/WSL 設定、10 秒啟動！** 跑的是 **100% 官方原版 ArduCopter 韌體**，擁有完整 1,000+ 參數、Pre-Arm 檢查、EKF3 與 Failsafe 行為 | 無 Gazebo 3D 物理與 ROS 2 `/camera/image_raw`；**最適合純熟練 Mission Planner 操作與學習 ArduPilot 原生參數** |
+| **方案二：Mission Planner 內建 ArduCopter SITL** | Windows Mission Planner 內建 **`模擬器 (Simulation)`** 頁籤 (`Multirotor`) | **零 Linux/WSL 設定、10 秒啟動！** 跑的是 **100% 官方原版 ArduCopter 韌體**，擁有完整 1,000+ 參數、Pre-Arm 檢查、EKF3 與 Failsafe 行為 | 無 Gazebo 3D 物理與 ROS 2 `/camera/image_raw`；**最適合純熟練 Mission Planner 操作與學習 ArduPilot 原生參數** |
 | **方案三：外部官方 ArduPilot SITL (`sim_vehicle.py`) + ROS 2** | ArduPilot 官方原始碼編譯 SITL（或搭配 `ardupilot_gazebo` 外掛）↔ `ardupilot_mavlink_bridge.py` (`launch_mavlink_bridge:=true`) | 與實體 `SDMODEL H7V1` 執行完全相同的原版 EKF3 與 GUIDED 速度閉環，且可透過 `ardupilot_mavlink_bridge` 接入 ROS 2 | 需額外在 Linux 下載與編譯 ArduPilot 原始碼樹（約數 GB）；**適合深度開發原版韌體功能時使用** |
 
 ---
@@ -174,18 +174,18 @@ flowchart LR
 ### 6.1 飛行數據與即時控制（`飛行數據 (DATA)` 頁籤）
 1. **檢視 HUD 與狀態**：
    - 左側人工水平儀會隨 Gazebo 姿態即時傾斜，右側高度條顯示相對高度（起飛後穩定於 `2.0 m`）。
-   - 下方 **`狀態 (Status)`** / **`儀表 (Gauges)`** 分頁可檢視 `ch1out ~ ch4out` 等即時輸出，顯示 4 顆馬達由牛頓推力換算的 `1000~2000 µs` PWM 變化。
-2. **切換飛行模式（`動作 (Actions)` 子頁籤 -> 模式下拉選單 + `設置模式 (Set Mode)`，或點擊下方快捷鍵）**：
+   - 下方 **`狀態 (Status)`** / **`儀表 (Gauges)`** / **`儀錶板 (Quick)`** 分頁可檢視 `ch1out ~ ch4out` 等即時輸出，顯示 4 顆馬達由牛頓推力換算的 `1000~2000 µs` PWM 變化。
+2. **切換飛行模式（`動作 (Actions)` / `執行` 子頁籤 -> 模式下拉選單 + `設置模式 (Set Mode)`，或點擊下方快捷鍵）**：
    - **`AUTO` / `自動 (Auto)`**：觸發 `mission_planner.py` 進入 **`PATROL`** 狀態，沿航點進行 L1 幾何航跡巡航！
    - **`RTL` / `返航 (RTL)`**：觸發 **`RTH`** 一鍵返航，無人機自動沿直線航段飛回起飛原點上方懸停。
    - **`LAND`**：觸發 **`LANDING`** 原地鎖定水平並垂直緩降觸地。
    - **`GUIDED` / `LOITER`**：中斷巡航/返航並原地定點懸停 (`HOVER`)。
-3. **解鎖 / 上鎖與起飛（`動作 (Actions)` 子頁籤）**：
-   - **`Arm/Disarm`（解鎖 / 上鎖）**：透過 `/ardupilot/cmd_arm` 控制底層 `AP_SpoolStateMachine` 切斷馬達 (`SHUT_DOWN`) 或重新軟啟動 (`SPOOLING_UP`)。
-   - **`Takeoff`（起飛）** + **`執　　行 (Do Action)`**：若已觸地待機，先解鎖 (`Arm`) 再選 `Takeoff`（預設 2.0m）並點 **`執　　行 (Do Action)`**，即自動觸發平滑斜坡起飛。
-4. **地圖右鍵定點導引（`飛到這里 (Fly To Here)`）**：
+3. **解鎖 / 上鎖與起飛（`動作 (Actions)` / `執行` 子頁籤）**：
+   - **`解鎖/ 上鎖 (Arm/Disarm)`**：透過 `/ardupilot/cmd_arm` 控制底層 `AP_SpoolStateMachine` 切斷馬達 (`SHUT_DOWN`) 或重新軟啟動 (`SPOOLING_UP`)。
+   - **`Takeoff`（起飛）** + **`執　　行 (Do Action)`**：若已觸地待機，先點擊 **`解鎖/ 上鎖 (Arm/Disarm)`** 再選 `Takeoff`（預設 2.0m）並點 **`執　　行 (Do Action)`**（部分版本顯示 `執行`），即自動觸發平滑斜坡起飛。
+4. **地圖右鍵定點導引（`飛到這里` / `飛到航點` / `Fly To Here`）**：
    - 確保模式為 **`GUIDED`**。
-   - 在右側中央大學地圖上（起飛原點半徑 ±3.7m 圍欄內）點擊滑鼠右鍵 $\rightarrow$ 選擇 **`飛到這里 (Fly To Here)`**（簡體/部分版面顯示 `飞到这里`）$\rightarrow$ 輸入高度（如 `2.5` m）。
+   - 在右側中央大學地圖上（起飛原點半徑 ±3.7m 圍欄內）點擊滑鼠右鍵 $\rightarrow$ 選擇 **`飛到這里`**（依語系可能顯示 `飛到航點`、`飞到这里` 或 `Fly To Here`）$\rightarrow$ 輸入高度（如 `2.5` m）。
    - `sim_mavlink_gcs_bridge.py` 會將 WGS84 經緯度換算回局部 ENU 座標並發布至 `/drone/goto_pose`，Gazebo 中的無人機即會轉向並平穩飛往該點定點懸停！
 
 ### 6.2 任務航線規劃（`飛行計劃 (PLAN)` 頁籤）
@@ -219,7 +219,9 @@ flowchart LR
 - **啟動指令（含 Gazebo 3D 數位孿生連動）**：
   - **Windows 一鍵全開（Bridge + ROS 2 + Gazebo 3D Twin + Telemetry HUD + Mission Planner）**：
     ```powershell
+    # 預設為純實機姿態同步；若想手拿 H7V1 傾斜就帶動 3D 模型平移，請加 -TiltTranslate
     powershell -ExecutionPolicy Bypass -File scripts\launch_h7v1_live_suite.ps1
+    powershell -ExecutionPolicy Bypass -File scripts\launch_h7v1_live_suite.ps1 -TiltTranslate
     ```
   - **或手動分步啟動**：
     ```powershell
@@ -233,7 +235,18 @@ flowchart LR
     ros2 launch drone_description hardware_h7v1.launch.py \
       port:=/dev/ttyACM0 baud:=115200 launch_gazebo_twin:=true twin_profile:=alan_x150_4s
     ```
-- **Windows Mission Planner**：選 `UDP` -> `Connect` -> `14550`，即可在室內進行加速度計六面校準、馬達測試（**務必拆槳！**）、觀看真實 BMI270 姿態與實機電壓，並同步在 Gazebo 3D 視窗看到實體飛控帶動 `ALAN X150 + H7V1` 3D 模型即時旋轉！
+- **Windows Mission Planner**：右上角選 `UDP` -> 點 **`開始連接 (Connect)`** -> 輸入 `14550`，即可在室內進行 **`初始配置 (SETUP)` -> `硬體設備(必要)` -> `加速度計校準 (Accel Calibration)`**、**`硬體設備(選擇性)` -> `馬達測試 (Motor Test)`**（**務必拆槳！**）、觀看真實 BMI270 姿態與實機電壓，並同步在 Gazebo 3D 視窗看到實體飛控帶動 `ALAN X150 + H7V1` 3D 模型即時旋轉！
+- **為什麼實機數位孿生只改變角度、沒有在空間移動？**
+  - 桌上的 H7V1 裸板沒有 GPS 鎖定、沒有光流/VIO (`/vision_odom`)，也沒有裝槳起飛，因此 ArduPilot `LOCAL_POSITION_NED` 固定在 `[0, 0]`，Gazebo 預設只同步**真實姿態角度**。
+  - 若想**手拿 H7V1 傾斜就帶動 3D 模型在 Gazebo 裡平移滑行**（體感遙控模式），可加上 `twin_tilt_translate:=true`：
+    ```bash
+    ros2 launch drone_description hardware_h7v1.launch.py \
+      port:=/dev/ttyACM0 baud:=115200 launch_gazebo_twin:=true twin_tilt_translate:=true
+    ```
+  - 若想體驗**完整 3D 物理空間自主飛行 / 鍵盤遙控 / `飛到這里 (Fly To Here)` / 航線巡航**，請改啟動完整物理模擬（不需插實機板）：
+    ```bash
+    ros2 launch drone_description sim.launch.py profile:=alan_x150_4s launch_dashboard:=true
+    ```
 
 ### 7.2 戶外 / 機載電腦實飛協作模式（雙硬體通道分離）
 實機組裝起飛時，**機載電腦**與 **地面站數傳** 各走獨立硬體串口，彼此硬體隔離更安全：
@@ -252,13 +265,13 @@ flowchart LR
 
 ## 8. 常見疑難排查 (Troubleshooting)
 
-1. **Mission Planner 按 `Connect` (UDP 14550) 後一直卡在 `Connecting...` / `Timeout`？**
+1. **Mission Planner 按 `開始連接 (Connect)` (UDP 14550) 後一直卡在 `Connecting...` / `Timeout`？**
    - 確認 WSL2 終端機有印出 `📡 [Gazebo GCS Bridge] 已啟動 Mission Planner MAVLink 2 UDP 橋接 -> 127.0.0.1:14550`（或實機橋接的 `已啟動地面站 (GCS) UDP 雙向透傳`）。
    - 檢查 Windows 防火牆是否封鎖了 Mission Planner 接收 UDP 14550 封包（首次開啟 Mission Planner 建議勾選允許「私人」與「公用」網路）。
    - 若使用 WSL2 NAT 模式，請在 Windows `ipconfig` 查詢 `vEthernet (WSL)` IP，啟動時加上 `gcs_url:=<該IP>:14550`。
 2. **Mission Planner 顯示 `Getting Params...` 卡住或無地圖？**
    - 確認您使用的是最新版本程式並已重新 `colcon build` 與 `source ~/.uav_ros_install/setup.bash`（或對應編譯目錄的 `setup.bash`），確保執行的是新版 `sim_mavlink_gcs_bridge.py`（含 `AUTOPILOT_VERSION` 與 `PARAM_VALUE` 回覆）。
-3. **在 Mission Planner 地圖點 `Fly To Here`，為什麼無人機只飛到距離原點 3.7m 處就停住？**
+3. **在 Mission Planner 地圖點 `飛到這里` / `飛到航點` (`Fly To Here`)，為什麼無人機只飛到距離原點 3.7m 處就停住？**
    - 這是本專案 `mission_planner.py` 內建的 **軟體安全空間圍欄**（預設 `fence_radius = 4.0 m` $\rightarrow$ `X, Y ∈ [-4.0, +4.0] m`、`fence_alt_max = 6.0 m` $\rightarrow$ `Z ∈ [0.35, 6.0] m`）與 `0.3m` 邊界緩衝保護，防止模擬機或室內測試機飛太遠。`fence_radius` 與 `fence_alt_max` 已升級為 **動態 ROS 2 參數**（[`mission_planner.py#L61-L62,L259-L265`](file:///D:/uav_ros_ncu/src/drone_mission_planner/drone_mission_planner/mission_planner.py#L61-L62)），可直接使用 `ros2 param set /mission_planner fence_radius 8.0` 或於 Mission Planner 修改 `FENCE_RADIUS` / `FENCE_ALT_MAX` 即時生效，無需改碼！
 4. **同時接了實體 H7V1 USB 線，為什麼 Mission Planner 用 COM 埠連不上？**
    - 若已透過 `usbipd attach --wsl` 將 USB 透傳給 WSL2，Windows 端的 COM 埠就會消失。此時請**不要在 Mission Planner 選 COM 埠**，直接啟動 `hardware_h7v1.launch.py` 並讓 Mission Planner 連 **`UDP 14550`** 即可！

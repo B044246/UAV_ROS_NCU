@@ -270,6 +270,10 @@ def test_gazebo_twin_and_windows_utf8():
             self.follow_position = True
             self.zero_alt_on_first_msg = True
             self.max_xy_m = 5.0
+            self.tilt_translate = False
+            self.tilt_speed_gain = 1.8
+            self.tilt_deadzone_rad = 0.052
+            self._last_tilt_time = None
 
     t = FakeTwin()
     # 1. Zero-norm quaternion fallback

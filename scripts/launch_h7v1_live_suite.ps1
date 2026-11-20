@@ -3,6 +3,10 @@
 # 專案：UAV_ROS_NCU (國立中央大學無人機專題)
 # ==============================================================================
 
+param(
+    [switch]$TiltTranslate
+)
+
 $ErrorActionPreference = "Stop"
 $env:PYTHONIOENCODING = "utf-8"
 $env:PYTHONUTF8 = "1"
@@ -41,9 +45,10 @@ if ($existingHub) {
 }
 
 # 4. 開啟三個獨立可視化終端視窗 (COM Bridge + ROS 2/Gazebo 3D Twin + ROS 2 Telemetry HUD)
+$tiltEnv = if ($TiltTranslate) { "TWIN_TILT_TRANSLATE=true " } else { "" }
 Start-Process -FilePath $PythonExe -ArgumentList "`"$BridgeScript`" --port $h7v1Port --baud 115200" -WorkingDirectory $RepoRoot
 Start-Sleep -Milliseconds 700
-Start-Process -FilePath "wsl.exe" -ArgumentList "-d Ubuntu-24.04 -- bash /mnt/d/uav_ros_ncu/scripts/run_h7v1_twin_wsl.sh" -WorkingDirectory $RepoRoot
+Start-Process -FilePath "wsl.exe" -ArgumentList "-d Ubuntu-24.04 -- bash -c `"${tiltEnv}bash /mnt/d/uav_ros_ncu/scripts/run_h7v1_twin_wsl.sh`"" -WorkingDirectory $RepoRoot
 Start-Sleep -Milliseconds 700
 Start-Process -FilePath "wsl.exe" -ArgumentList "-d Ubuntu-24.04 -- bash /mnt/d/uav_ros_ncu/scripts/run_telemetry_hud_wsl.sh" -WorkingDirectory $RepoRoot
 Write-Host "✅ 已開啟 H7V1 Bridge、Gazebo 3D 數位孿生與 ROS 2 Telemetry HUD 視窗" -ForegroundColor Green
