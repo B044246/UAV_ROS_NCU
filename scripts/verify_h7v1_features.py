@@ -230,6 +230,65 @@ def test_bareboard_param_profile():
         assert params.get('FRAME_TYPE') == '12', f"FRAME_TYPE must be 12 (Betaflight X) in {param_path}"
         print(f"  [PASS] {os.path.basename(param_path)} 裸板專用參數 (COMPASS_ENABLE=0, ARMING_SKIPCHK=-1/ARMING_CHECK=0, SERIAL0/1 MAVLink2) 驗證通過")
 
+    # 驗證實飛專用 4S ALAN X150 參數檔 (室外 GPS+羅盤 與 室內 VIO/光流)
+    real_flight_profiles = {
+        'src/ardupilot_drone_core/config/h7v1_alan_x150_4s_outdoor_gps.param': {
+            'ARMING_CHECK': '1',
+            'ARMING_SKIPCHK': '0',
+            'MOT_PWM_TYPE': '6',
+            'SERVO_DSHOT_ESC': '1',
+            'FRAME_CLASS': '1',
+            'FRAME_TYPE': '12',
+            'BATT_CAPACITY': '850',
+            'BATT_LOW_VOLT': '14.2',
+            'BATT_CRT_VOLT': '13.6',
+            'COMPASS_ENABLE': '1',
+            'COMPASS_USE': '1',
+            'AHRS_GPS_USE': '1',
+            'FS_THR_ENABLE': '1',
+            'BATT_FS_LOW_ACT': '2',
+            'EK3_SRC1_POSXY': '3',
+        },
+        'src/ardupilot_drone_core/config/h7v1_alan_x150_4s_indoor_flow_vio.param': {
+            'ARMING_CHECK': '1',
+            'ARMING_SKIPCHK': '0',
+            'MOT_PWM_TYPE': '6',
+            'SERVO_DSHOT_ESC': '1',
+            'FRAME_CLASS': '1',
+            'FRAME_TYPE': '12',
+            'BATT_CAPACITY': '850',
+            'BATT_LOW_VOLT': '14.2',
+            'BATT_CRT_VOLT': '13.6',
+            'COMPASS_ENABLE': '0',
+            'AHRS_GPS_USE': '0',
+            'FS_THR_ENABLE': '5',
+            'BATT_FS_LOW_ACT': '1',
+            'VISO_TYPE': '1',
+            'EK3_SRC1_POSXY': '6',
+        },
+    }
+    for param_path, expected in real_flight_profiles.items():
+        assert os.path.isfile(param_path), f"Missing real-flight profile: {param_path}"
+        params = {}
+        with open(param_path, 'r', encoding='utf-8') as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith('#'):
+                    continue
+                parts = line.split(',')
+                if len(parts) >= 2:
+                    params[parts[0].strip()] = parts[1].strip()
+        for k, v in expected.items():
+            assert params.get(k) == v, f"{param_path}: expected {k}={v}, got {params.get(k)}"
+        print(f"  [PASS] {os.path.basename(param_path)} 實飛安全檢查、DShot600、4S 電池保護與定位配置驗證通過")
+
+    # 驗證 scripts/run_h7v1_twin_wsl.sh 傳入 4S ALAN X150 參數預設
+    with open('scripts/run_h7v1_twin_wsl.sh', 'r', encoding='utf-8') as f:
+        twin_sh = f.read()
+    for token in ('battery_cells:=4', 'mass:=0.244', 'hover_thrust_n:=2.393', 'max_total_thrust_n:=16.8'):
+        assert token in twin_sh, f"scripts/run_h7v1_twin_wsl.sh missing 4S parameter '{token}'"
+    print("  [PASS] scripts/run_h7v1_twin_wsl.sh 已預設傳入 ALAN X150 4S 質量/推力/電芯參數")
+
 def test_gazebo_twin_and_windows_utf8():
     print("\n=== [Test 7] 驗證 gazebo_h7v1_twin.py 邊界防呆與 Windows cp950 安全輸出 ===")
     import io

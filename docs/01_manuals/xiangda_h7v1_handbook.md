@@ -127,6 +127,10 @@ BATT_VOLT_MULT,10.1   # 官方標準分壓倍率 (可用三用電錶量測實機
 > 2. **`ARMING_CHECK = 0`**：桌面裸板無外接接收機、GPS、電池與安全開關，設為 0 可解除所有 PreArm 鎖定，方便在桌面透過 Mission Planner 測試解鎖 (Arming) 與馬達微秒 (PWM) 訊號。
 > 3. **`FS_THR_ENABLE = 0`**：避免在未接遙控接收機時持續觸發 Radio Failsafe 失控保護。
 > 4. **`BATT_FS_LOW_ACT = 0`**：避免 USB 5V 弱電供電誤觸發低電壓緊急返航。
+>
+> ⚠️ **裝機實飛嚴禁沿用桌測檔！請依實飛場域切換專屬實飛參數檔**：
+> - **室外 GPS + 外接 I2C 羅盤**：[`src/ardupilot_drone_core/config/h7v1_alan_x150_4s_outdoor_gps.param`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/config/h7v1_alan_x150_4s_outdoor_gps.param)（恢復 `ARMING_CHECK=1`、`ARMING_SKIPCHK=0`、`FS_THR_ENABLE=1` (RTL)、`MOT_PWM_TYPE=6` DShot600、`SERVO_DSHOT_ESC=1`、`BATT_CAPACITY=850`、`BATT_FS_LOW_ACT=2` (RTL)、`COMPASS_ENABLE=1`、`EK3_SRC1_POSXY=3`）。
+> - **室內無 GPS（VIO `/vision_odom` 或光流 + ToF）**：[`src/ardupilot_drone_core/config/h7v1_alan_x150_4s_indoor_flow_vio.param`](file:///D:/uav_ros_ncu/src/ardupilot_drone_core/config/h7v1_alan_x150_4s_indoor_flow_vio.param)（恢復 `ARMING_CHECK=1`、`MOT_PWM_TYPE=6`、`FS_THR_ENABLE=5` (LAND)、`BATT_FS_LOW_ACT=1` (LAND — 禁止室內 RTL 撞天花板)、`VISO_TYPE=1`、`EK3_SRC1_POSXY=6`、`FENCE_ALT_MAX=3.5`）。
 
 ---
 

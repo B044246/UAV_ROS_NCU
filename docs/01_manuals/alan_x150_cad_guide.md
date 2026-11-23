@@ -120,6 +120,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify_alan_x150_inv
 # 3. 審計全數 36 道草圖約束狀態 (51713) 與 164 個標註數值明細
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/inspect_sketch_dimensions.ps1
 
-# 4. 驗證 Python STEP/OBJ/STL/GLB 檔案尺寸與比例
+# 4. 驗證 Python STEP/OBJ/STL/GLB 與 2D CNC DXF / TPU 固定座 STL
 python scripts/verify_cad_models.py
+
+# 5. 由原生 .ipt 匯出 5 片碳纖板 1:1 mm 2D CNC 加工 DXF (cad_models/dxf/*.dxf)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/export_alan_x150_dxf.ps1
+
+# 6. 生成 3 款 3D 列印 TPU 95A 固定座 STL (cad_models/tpu_mounts/*.stl)
+python scripts/build_tpu_mounts.py
 ```

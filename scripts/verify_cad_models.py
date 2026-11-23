@@ -147,6 +147,84 @@ def test_stl_and_glb(stl_path, glb_path):
     print(f"  [PASS] GLB v{version} OK: extents={glb_ext.round(4).tolist()} m")
 
 
+def test_cnc_dxf_and_tpu_mounts(cad_dir="cad_models"):
+    print("\n=== [Test 6] 2D CNC DXF Profiles & 3D-Printable TPU Mounts Check ===")
+    dxf_dir = os.path.join(cad_dir, "dxf")
+    expected_dxfs = [
+        "baseplate_4mm.dxf",
+        "top_plate.dxf",
+        "front_stanchions.dxf",
+        "rear_arch_sideplates.dxf",
+        "side_brace_bars.dxf",
+    ]
+    for df in expected_dxfs:
+        dp = os.path.join(dxf_dir, df)
+        assert os.path.isfile(dp), f"Missing CNC DXF: {dp}"
+        with open(dp, "r", encoding="utf-8") as f:
+            txt = f.read()
+        assert "$INSUNITS\n70\n4" in txt, f"{df} missing mm $INSUNITS=4"
+        assert "ENTITIES" in txt and "EOF" in txt, f"{df} invalid DXF structure"
+        n_ent = len(re.findall(r"(?m)^(LINE|CIRCLE|ARC)$", txt))
+        assert n_ent >= 10, f"{df} has too few geometric entities ({n_ent})"
+        print(f"  [PASS] CNC DXF OK: {df} ({n_ent} analytical entities, mm)")
+
+    tpu_dir = os.path.join(cad_dir, "tpu_mounts")
+    expected_tpus = [
+        "tpu_elrs_cap_mount.stl",
+        "tpu_gps_compass_mount.stl",
+        "tpu_flow_tof_mount.stl",
+    ]
+    for tf in expected_tpus:
+        tp = os.path.join(tpu_dir, tf)
+        assert os.path.isfile(tp), f"Missing TPU STL: {tp}"
+        mesh = trimesh.load(tp)
+        assert mesh.is_watertight, f"TPU STL not watertight: {tf}"
+        assert mesh.volume > 1000.0, f"TPU STL volume too small: {tf} ({mesh.volume})"
+        print(f"  [PASS] TPU STL OK: {tf} (watertight, vol={mesh.volume:,.1f} mm^3, ext={mesh.extents.round(2).tolist()} mm)")
+
+    # Physical fit, clearance & level-compensation checks using manifold3d CSG
+    import math
+    import numpy as np
+    import manifold3d as m3d
+
+    def _as_manifold(stl_path):
+        tm = trimesh.load(stl_path)
+        m_obj = m3d.Mesh(
+            vert_properties=np.asarray(tm.vertices, dtype=np.float32),
+            tri_verts=np.asarray(tm.faces, dtype=np.uint32),
+        )
+        return tm, m3d.Manifold(m_obj)
+
+    _, m_elrs = _as_manifold(os.path.join(tpu_dir, "tpu_elrs_cap_mount.stl"))
+    assert len(m_elrs.decompose()) == 1, "tpu_elrs_cap_mount has disconnected bodies"
+    cap_probe = m3d.Manifold.cylinder(24.0, 5.0, 5.0, circular_segments=48, center=True).translate([-10.0, 0.0, 7.9])
+    sf_probe = m3d.Manifold.cylinder(36.0, 2.5, 2.5, circular_segments=48, center=True).rotate([90.0, 0.0, 0.0])
+    ant_probe = m3d.Manifold.cylinder(36.0, 1.5, 1.5, circular_segments=48, center=True).rotate([90.0, 0.0, 0.0]).translate([-17.5, 0.0, 14.5])
+    prop_l = m3d.Manifold.cylinder(7.0, 38.5, 38.5, circular_segments=64, center=True).translate([-27.533, 53.033, 6.0])
+    prop_r = m3d.Manifold.cylinder(7.0, 38.5, 38.5, circular_segments=64, center=True).translate([-27.533, -53.033, 6.0])
+    assert (m_elrs ^ cap_probe).volume() < 0.01, "tpu_elrs_cap_mount capacitor bore obstructed"
+    assert (m_elrs ^ sf_probe).volume() < 0.01, "tpu_elrs_cap_mount standoff bore obstructed"
+    assert (m_elrs ^ ant_probe).volume() < 0.01, "tpu_elrs_cap_mount ELRS antenna sleeve obstructed"
+    assert ((m_elrs ^ prop_l).volume() + (m_elrs ^ prop_r).volume()) < 1e-3, "tpu_elrs_cap_mount intersects rear prop disc"
+
+    tm_gps, m_gps = _as_manifold(os.path.join(tpu_dir, "tpu_gps_compass_mount.stl"))
+    assert len(m_gps.decompose()) == 1, "tpu_gps_compass_mount has disconnected bodies"
+    c = tm_gps.triangles_center
+    mask = (np.abs(c[:, 0]) < 8.0) & (np.abs(c[:, 1]) < 8.0) & (c[:, 2] > 15.0) & (c[:, 2] < 22.0) & (tm_gps.face_normals[:, 2] > 0.8)
+    th = math.radians(13.325)
+    ry_top = np.array([[math.cos(th), 0.0, math.sin(th)], [0.0, 1.0, 0.0], [-math.sin(th), 0.0, math.cos(th)]])
+    world_n = ry_top @ tm_gps.face_normals[mask].mean(axis=0)
+    assert world_n[2] > 0.9999, f"tpu_gps_compass_mount not level after +13.325 deg top_plate mount: {world_n}"
+    gps_probe = m3d.Manifold.cube([25.0, 25.0, 5.0], center=True).translate([0.0, 0.0, 20.1]).rotate([0.0, -13.325, 0.0]).translate([0.0, 0.0, 2.0])
+    assert (m_gps ^ gps_probe).volume() < 1e-3, "tpu_gps_compass_mount 25x25mm GPS pocket obstructed"
+
+    _, m_flow = _as_manifold(os.path.join(tpu_dir, "tpu_flow_tof_mount.stl"))
+    assert len(m_flow.decompose()) == 1, "tpu_flow_tof_mount has disconnected bodies"
+    pcb_probe = m3d.Manifold.cube([22.0, 22.0, 10.0], center=True).translate([0.0, 0.0, 4.9])
+    assert (m_flow ^ pcb_probe).volume() < 1e-3, "tpu_flow_tof_mount 22x22mm top-load PCB cavity obstructed"
+    print("  [PASS] TPU CSG Fit/Clearance OK: ELRS/Cap bores clear & 0 prop collision, GPS tray 0.00 deg level, Flow+ToF top-load 22x22mm clear")
+
+
 def run_all_cad_verifications():
     print("=" * 76)
     print("UAV_ROS_NCU - SDMODEL ALAN X150 V5 + H7V1 CAD Verification")
@@ -156,8 +234,9 @@ def run_all_cad_verifications():
     test_step_analytical("cad_models/alan_x150_h7v1_assembly.step")
     test_obj_and_mtl("cad_models/alan_x150_h7v1_assembly.obj", "cad_models/alan_x150_h7v1_assembly.mtl")
     test_stl_and_glb("cad_models/alan_x150_h7v1_assembly.stl", "cad_models/alan_x150_h7v1_assembly.glb")
+    test_cnc_dxf_and_tpu_mounts()
     print("\n" + "=" * 76)
-    print("ALL CAD DELIVERABLE VERIFICATIONS PASSED (5/5 PASS)")
+    print("ALL CAD DELIVERABLE VERIFICATIONS PASSED (6/6 PASS)")
     print("=" * 76)
 
 
