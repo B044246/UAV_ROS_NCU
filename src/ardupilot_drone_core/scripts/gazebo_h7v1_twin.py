@@ -20,6 +20,8 @@ from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import Odometry
 from ros_gz_interfaces.msg import Entity
 from ros_gz_interfaces.srv import SetEntityPose
+from sensor_msgs.msg import NavSatFix
+from std_msgs.msg import Bool, Float64, Float64MultiArray
 
 
 class GazeboH7V1Twin(Node):
@@ -40,6 +42,15 @@ class GazeboH7V1Twin(Node):
         self.declare_parameter('tilt_speed_mps', 1.5)
         self.declare_parameter('auto_focus_camera', True)
         self.declare_parameter('headless', False)
+        self.declare_parameter('pwm_lift_sim', False)
+        self.declare_parameter('drone_mass_kg', 0.244)
+        self.declare_parameter('max_motor_thrust_n', 4.2)
+        self.declare_parameter('publish_synth_vio', False)
+        self.declare_parameter('publish_synth_gps', False)
+        self.declare_parameter('publish_synth_rangefinder', False)
+        self.declare_parameter('home_lat', 24.9678)
+        self.declare_parameter('home_lon', 121.1953)
+        self.declare_parameter('home_alt_m', 140.0)
 
         self.pose_topic = str(self.get_parameter('pose_topic').value).strip()
         self.odom_topic = str(self.get_parameter('odom_topic').value).strip()
@@ -55,6 +66,15 @@ class GazeboH7V1Twin(Node):
         self.tilt_speed_mps = max(0.1, float(self.get_parameter('tilt_speed_mps').value))
         self.auto_focus_camera = bool(self.get_parameter('auto_focus_camera').value)
         self.headless = bool(self.get_parameter('headless').value)
+        self.pwm_lift_sim = bool(self.get_parameter('pwm_lift_sim').value)
+        self.drone_mass_kg = max(0.05, float(self.get_parameter('drone_mass_kg').value))
+        self.max_motor_thrust_n = max(0.5, float(self.get_parameter('max_motor_thrust_n').value))
+        self.publish_synth_vio = bool(self.get_parameter('publish_synth_vio').value)
+        self.publish_synth_gps = bool(self.get_parameter('publish_synth_gps').value)
+        self.publish_synth_rangefinder = bool(self.get_parameter('publish_synth_rangefinder').value)
+        self.home_lat = float(self.get_parameter('home_lat').value)
+        self.home_lon = float(self.get_parameter('home_lon').value)
+        self.home_alt_m = float(self.get_parameter('home_alt_m').value)
 
         self.service_name = f'/world/{self.world_name}/set_pose'
         self.client = self.create_client(SetEntityPose, self.service_name)
@@ -67,6 +87,13 @@ class GazeboH7V1Twin(Node):
         self.pz = 0.0
         self.virt_x = 0.0
         self.virt_y = 0.0
+        self.virt_z = self.base_altitude
+        self.virt_vx = 0.0
+        self.virt_vy = 0.0
+        self.virt_vz = 0.0
+        self.motor_pwms = [1000.0, 1000.0, 1000.0, 1000.0]
+        self.is_armed = False
+        self._synth_tick = 0
         self.last_step_time = None
         self.qx = 0.0
         self.qy = 0.0
@@ -83,9 +110,24 @@ class GazeboH7V1Twin(Node):
         self.odom_sub = self.create_subscription(
             Odometry, self.odom_topic, self.odom_callback, 10
         )
+        self.motor_sub = self.create_subscription(
+            Float64MultiArray, '/ardupilot/motor_outputs', self.motor_callback, 10
+        )
+        self.armed_sub = self.create_subscription(
+            Bool, '/ardupilot/armed_state', self.armed_callback, 10
+        )
+
+        self.vision_odom_pub = self.create_publisher(Odometry, '/vision_odom', 10)
+        self.synth_gps_pub = self.create_publisher(NavSatFix, '/sim_sensor/gps_fix', 10)
+        self.synth_rng_pub = self.create_publisher(Float64, '/sim_sensor/rangefinder', 10)
 
         self.timer = self.create_timer(1.0 / self.update_rate_hz, self.sync_step)
-        mode_desc = '體感傾斜平移 (tilt_translate=True)' if self.tilt_translate else '實機位置+姿態同步 (tilt_translate=False)'
+        if self.pwm_lift_sim:
+            mode_desc = '實機 PWM 驅動升力與空間飛移 (pwm_lift_sim=True)'
+        elif self.tilt_translate:
+            mode_desc = '體感傾斜平移 (tilt_translate=True)'
+        else:
+            mode_desc = '實機位置+姿態同步 (tilt_translate=False)'
         self.get_logger().info(
             f'🛸 [Gazebo Digital Twin] 已啟動：{self.pose_topic} -> {self.service_name} '
             f'(model={self.model_name}, base_z={self.base_altitude:.2f}m, {self.update_rate_hz:.0f}Hz, {mode_desc})'
@@ -125,19 +167,116 @@ class GazeboH7V1Twin(Node):
 
         nx, ny, nz, nw = self._normalize_quat(float(qx), float(qy), float(qz), float(qw))
 
-        if self.tilt_translate:
-            cx, cy = self.virt_x, self.virt_y
-        elif self.follow_position:
-            cx = max(-self.max_xy_m, min(self.max_xy_m, float(x) if math.isfinite(x) else 0.0))
-            cy = max(-self.max_xy_m, min(self.max_xy_m, float(y) if math.isfinite(y) else 0.0))
+        if getattr(self, 'pwm_lift_sim', False):
+            cx, cy, cz = self.virt_x, self.virt_y, self.virt_z
         else:
-            cx, cy = 0.0, 0.0
-
-        cz = max(0.15, min(10.0, self.base_altitude + z_rel))
+            if self.tilt_translate:
+                cx, cy = self.virt_x, self.virt_y
+            elif self.follow_position:
+                cx = max(-self.max_xy_m, min(self.max_xy_m, float(x) if math.isfinite(x) else 0.0))
+                cy = max(-self.max_xy_m, min(self.max_xy_m, float(y) if math.isfinite(y) else 0.0))
+            else:
+                cx, cy = 0.0, 0.0
+            cz = max(0.15, min(10.0, self.base_altitude + z_rel))
 
         self.px, self.py, self.pz = cx, cy, cz
         self.qx, self.qy, self.qz, self.qw = nx, ny, nz, nw
         self.has_pose = True
+
+    def motor_callback(self, msg: Float64MultiArray):
+        if len(msg.data) >= 4:
+            self.motor_pwms = [float(v) for v in msg.data[:4]]
+
+    def armed_callback(self, msg: Bool):
+        self.is_armed = bool(msg.data)
+
+    def compute_pwm_total_thrust(self, pwms, is_armed: bool) -> float:
+        """將 H7V1 實機 M1~M4 PWM (µs) 轉換為總推力 (N)"""
+        if not is_armed:
+            return 0.0
+        total = 0.0
+        for pwm in list(pwms)[:4]:
+            u = max(0.0, min(1.0, (float(pwm) - 1000.0) / 1000.0))
+            if u > 0.02:
+                total += self.max_motor_thrust_n * (u ** 1.4)
+        return total
+
+    def _step_pwm_physics(self, dt: float):
+        """依實機 M1~M4 PWM 推力與 BMI270 姿態計算虛擬 3D 升力與空間飛移"""
+        g = 9.80665
+        roll, pitch, yaw = self._quat_to_euler(self.qx, self.qy, self.qz, self.qw)
+        cos_tilt = max(0.35, math.cos(roll) * math.cos(pitch))
+        thrust = self.compute_pwm_total_thrust(self.motor_pwms, self.is_armed)
+
+        az = (thrust * cos_tilt) / self.drone_mass_kg - g - 1.6 * self.virt_vz
+        self.virt_vz += az * dt
+        self.virt_z += self.virt_vz * dt
+        if self.virt_z <= self.base_altitude:
+            self.virt_z = self.base_altitude
+            if self.virt_vz < 0.0:
+                self.virt_vz = 0.0
+        elif self.virt_z >= 8.0:
+            self.virt_z = 8.0
+            self.virt_vz = min(0.0, self.virt_vz)
+
+        in_air = (self.virt_z > self.base_altitude + 0.02) or (thrust > self.drone_mass_kg * g * 1.02)
+        if in_air and self.is_armed:
+            # 機體 FLU 推力在水平面的投影加速度: pitch>0(低頭向前) -> +ax_body, roll>0(右傾) -> -ay_body
+            ax_body = (thrust / self.drone_mass_kg) * math.sin(pitch)
+            ay_body = -(thrust / self.drone_mass_kg) * math.sin(roll)
+            cy, sy = math.cos(yaw), math.sin(yaw)
+            ax_world = ax_body * cy - ay_body * sy - 1.2 * self.virt_vx
+            ay_world = ax_body * sy + ay_body * cy - 1.2 * self.virt_vy
+            self.virt_vx += ax_world * dt
+            self.virt_vy += ay_world * dt
+        else:
+            self.virt_vx *= max(0.0, 1.0 - 8.0 * dt)
+            self.virt_vy *= max(0.0, 1.0 - 8.0 * dt)
+
+        self.virt_x = max(-self.max_xy_m, min(self.max_xy_m, self.virt_x + self.virt_vx * dt))
+        self.virt_y = max(-self.max_xy_m, min(self.max_xy_m, self.virt_y + self.virt_vy * dt))
+        self.px, self.py, self.pz = self.virt_x, self.virt_y, self.virt_z
+
+    def _publish_synthetic_sensors(self):
+        """發布與數位孿生同步的合成 VIO / GPS / 測距感測器話題，供橋接器注入實體 H7V1 EKF3"""
+        now_msg = self.get_clock().now().to_msg()
+        z_rel = max(0.0, self.pz - self.base_altitude)
+
+        if self.publish_synth_vio:
+            odom = Odometry()
+            odom.header.stamp = now_msg
+            odom.header.frame_id = 'odom'
+            odom.child_frame_id = 'base_link'
+            odom.pose.pose.position.x = float(self.px)
+            odom.pose.pose.position.y = float(self.py)
+            odom.pose.pose.position.z = float(z_rel)
+            odom.pose.pose.orientation.x = float(self.qx)
+            odom.pose.pose.orientation.y = float(self.qy)
+            odom.pose.pose.orientation.z = float(self.qz)
+            odom.pose.pose.orientation.w = float(self.qw)
+            odom.twist.twist.linear.x = float(self.virt_vx)
+            odom.twist.twist.linear.y = float(self.virt_vy)
+            odom.twist.twist.linear.z = float(self.virt_vz)
+            self.vision_odom_pub.publish(odom)
+
+        if self.publish_synth_gps and (self._synth_tick % 6 == 0):
+            r_earth = 6378137.0
+            lat = self.home_lat + math.degrees(self.py / r_earth)
+            lon = self.home_lon + math.degrees(self.px / (r_earth * max(0.1, math.cos(math.radians(self.home_lat)))))
+            fix = NavSatFix()
+            fix.header.stamp = now_msg
+            fix.header.frame_id = 'gps_link'
+            fix.latitude = float(lat)
+            fix.longitude = float(lon)
+            fix.altitude = float(self.home_alt_m + z_rel)
+            self.synth_gps_pub.publish(fix)
+
+        if self.publish_synth_rangefinder and (self._synth_tick % 2 == 0):
+            rng = Float64()
+            rng.data = float(max(0.05, z_rel + 0.05))
+            self.synth_rng_pub.publish(rng)
+
+        self._synth_tick += 1
 
     def pose_callback(self, msg: PoseStamped):
         self.using_primary_pose = True
@@ -153,7 +292,10 @@ class GazeboH7V1Twin(Node):
         self._update_pose(p.x, p.y, p.z, q.x, q.y, q.z, q.w)
 
     def sync_step(self):
-        if not self.has_pose or self.in_flight:
+        if not self.has_pose:
+            return
+        self._publish_synthetic_sensors()
+        if self.in_flight:
             return
         if not self.client.service_is_ready():
             if not self._waiting_srv_logged:
@@ -161,12 +303,14 @@ class GazeboH7V1Twin(Node):
                 self._waiting_srv_logged = True
             return
 
-        if self.tilt_translate:
-            now = time.monotonic()
-            dt = (now - self.last_step_time) if self.last_step_time is not None else (1.0 / self.update_rate_hz)
-            dt = max(0.0, min(0.1, dt))
-            self.last_step_time = now
+        now = time.monotonic()
+        dt = (now - self.last_step_time) if self.last_step_time is not None else (1.0 / self.update_rate_hz)
+        dt = max(0.0, min(0.1, dt))
+        self.last_step_time = now
 
+        if self.pwm_lift_sim:
+            self._step_pwm_physics(dt)
+        elif self.tilt_translate:
             roll, pitch, yaw = self._quat_to_euler(self.qx, self.qy, self.qz, self.qw)
             pitch_eff = (pitch - math.copysign(self.tilt_deadzone_rad, pitch)) if abs(pitch) > self.tilt_deadzone_rad else 0.0
             roll_eff = (roll - math.copysign(self.tilt_deadzone_rad, roll)) if abs(roll) > self.tilt_deadzone_rad else 0.0

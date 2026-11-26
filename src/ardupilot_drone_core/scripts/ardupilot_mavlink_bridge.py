@@ -30,10 +30,11 @@ os.environ.setdefault('MAVLINK20', '1')
 import rclpy
 from rclpy.node import Node
 from rcl_interfaces.msg import SetParametersResult
-from geometry_msgs.msg import Twist, Vector3Stamped, PoseStamped
+from geometry_msgs.msg import Twist, Vector3Stamped, PoseStamped, TransformStamped
 from nav_msgs.msg import Odometry
-from sensor_msgs.msg import BatteryState, Imu
-from std_msgs.msg import Float64, String, Bool, Float64MultiArray
+from sensor_msgs.msg import BatteryState, Imu, NavSatFix
+from std_msgs.msg import Float64, String, Bool, Float64MultiArray, Int32MultiArray
+from tf2_msgs.msg import TFMessage
 
 try:
     from pymavlink import mavutil
@@ -99,9 +100,12 @@ class ArduPilotMavlinkBridge(Node):
         self.declare_parameter('gcs_url', '127.0.0.1:14550')
         self.declare_parameter('imu_topic', '/imu/data')
         self.declare_parameter('imu_raw_topic', '/imu/data_raw')
-        # 控制通道仲裁模式：'velocity' (預設，使用 /cmd_vel GUIDED 速度閉環)、'attitude' (使用 /cmd_attitude 姿態油門)、'auto'
+        # 控制通道仲裁模式：'velocity' (預設)、'attitude'、'rc_override' (虛擬 RC 遙控)、'auto'
         self.declare_parameter('control_mode', 'velocity')
         self.declare_parameter('ekf_require_horiz', False)
+        self.declare_parameter('enable_rc_override', False)
+        self.declare_parameter('enable_sim_gps', False)
+        self.declare_parameter('enable_sim_rangefinder', False)
 
         # 動態推力標定與電池電壓補償參數 (支援 SDMODELH7V1 2S~8S LiPo 動態電芯配置)
         self.declare_parameter('hover_thrust_n', 6.86)
@@ -134,6 +138,9 @@ class ArduPilotMavlinkBridge(Node):
         self.imu_raw_topic = str(self.get_parameter('imu_raw_topic').value).strip()
         self.control_mode = str(self.get_parameter('control_mode').value).strip().lower()
         self.ekf_require_horiz = bool(self.get_parameter('ekf_require_horiz').value)
+        self.enable_rc_override = bool(self.get_parameter('enable_rc_override').value)
+        self.enable_sim_gps = bool(self.get_parameter('enable_sim_gps').value)
+        self.enable_sim_rangefinder = bool(self.get_parameter('enable_sim_rangefinder').value)
 
         self.hover_thrust_n = float(self.get_parameter('hover_thrust_n').value)
         self.hover_thrust_ratio = float(self.get_parameter('hover_thrust_ratio').value)
@@ -184,6 +191,7 @@ class ArduPilotMavlinkBridge(Node):
         self.status_pub = self.create_publisher(String, '/ardupilot/status', 10)
         self.rangefinder_pub = self.create_publisher(Float64, '/ardupilot/rangefinder', 10)
         self.optflow_pub = self.create_publisher(Twist, '/ardupilot/optical_flow', 10)
+        self.tf_pub = self.create_publisher(TFMessage, '/tf', 10)
 
         # ROS 2 訂閱者
         self.teleop_sub = self.create_subscription(
@@ -200,6 +208,12 @@ class ArduPilotMavlinkBridge(Node):
             Float64, '/ardupilot/learned_hover_thrust', self.learned_hover_callback, 10)
         self.vision_odom_sub = self.create_subscription(
             Odometry, self.vision_odom_topic, self.vision_odom_callback, 10)
+        self.rc_override_sub = self.create_subscription(
+            Int32MultiArray, '/ardupilot/rc_override', self.rc_override_callback, 10)
+        self.sim_gps_sub = self.create_subscription(
+            NavSatFix, '/sim_sensor/gps_fix', self.sim_gps_callback, 10)
+        self.sim_rng_sub = self.create_subscription(
+            Float64, '/sim_sensor/rangefinder', self.sim_rangefinder_callback, 10)
 
         # 狀態內部變數 (ekf_healthy 初始預設為 False，待收到 EKF_STATUS_REPORT 確認收斂後轉為 True)
         self.mav_conn = None
@@ -211,6 +225,7 @@ class ArduPilotMavlinkBridge(Node):
         self.battery_voltage = 0.0
         self.battery_alert_state = "OK"
         self.ekf_flags = 0
+        self._last_logged_ekf_flags = None
         self.ekf_healthy = False
         self.ekf_nav_ready = False
         self.gps_fix_type = 0
@@ -218,6 +233,7 @@ class ArduPilotMavlinkBridge(Node):
         self.rangefinder_dist_m = 0.0
         self._waiting_serial_logged = False
         self._last_local_pos_time = 0.0
+        self._sim_gps_seq = 0
 
         # EKF3 狀態緩存 (ENU 座標系)
         self.enu_x = 0.0
@@ -280,6 +296,54 @@ class ArduPilotMavlinkBridge(Node):
                 target = dev_part
             return target, baud, True, f"{target}:{baud}"
         return target, baud, False, target
+
+    @staticmethod
+    def clamp_rc_channels(channels):
+        """
+        將最多 8 通道的 RC PWM 值夾限於 ArduPilot 安全範圍：
+        - 0 或 65535 保持原值（代表釋放/忽略該通道）
+        - 其餘數值夾限於 [800, 2200] µs，未提供之尾端通道補 0
+        """
+        out = []
+        for raw in list(channels)[:8]:
+            val = int(round(raw))
+            if val in (0, 65535):
+                out.append(val)
+            else:
+                out.append(max(800, min(2200, val)))
+        while len(out) < 8:
+            out.append(0)
+        return out
+
+    @staticmethod
+    def teleop_to_rc_channels(vx_fwd: float, vy_left: float, vz_up: float = 0.0, yaw_rate_ccw: float = 0.0):
+        """將 ROS 2 Body-FLU `/teleop_cmd` 速度映射為 ArduPilot RC_CHANNELS_OVERRIDE [Ch1..Ch8]"""
+        roll_norm = max(-1.0, min(1.0, float(-vy_left) / 1.2))
+        pitch_norm = max(-1.0, min(1.0, float(-vx_fwd) / 1.2))
+        thr_norm = max(-1.0, min(1.0, float(vz_up)))
+        yaw_norm = max(-1.0, min(1.0, float(-yaw_rate_ccw)))
+
+        ch1_roll = 1500 + int(round(roll_norm * 300.0))
+        ch2_pitch = 1500 + int(round(pitch_norm * 300.0))
+        ch3_thr = 1500 + int(round(thr_norm * 350.0))
+        ch4_yaw = 1500 + int(round(yaw_norm * 300.0))
+        return ArduPilotMavlinkBridge.clamp_rc_channels([ch1_roll, ch2_pitch, ch3_thr, ch4_yaw])
+
+    @staticmethod
+    def describe_ekf_flags(flags: int) -> str:
+        """將 EKF_STATUS_REPORT 位元遮罩轉為可讀診斷字串"""
+        labels = [
+            (0x01, 'ATT'),
+            (0x02, 'H_VEL'),
+            (0x04, 'V_VEL'),
+            (0x08, 'H_POS_REL'),
+            (0x10, 'H_POS_ABS'),
+            (0x20, 'V_POS_ABS'),
+            (0x80, 'CONST_POS'),
+            (0x400, 'UNINIT'),
+        ]
+        active = [name for bit, name in labels if flags & bit]
+        return '|'.join(active) if active else 'NONE'
 
     @staticmethod
     def evaluate_ekf_health(flags: int, require_horiz: bool = False) -> bool:
@@ -382,6 +446,12 @@ class ArduPilotMavlinkBridge(Node):
                 self.ekf_require_horiz = bool(param.value)
             elif param.name == 'enable_vision_odom':
                 self.enable_vision_odom = bool(param.value)
+            elif param.name == 'enable_rc_override':
+                self.enable_rc_override = bool(param.value)
+            elif param.name == 'enable_sim_gps':
+                self.enable_sim_gps = bool(param.value)
+            elif param.name == 'enable_sim_rangefinder':
+                self.enable_sim_rangefinder = bool(param.value)
             elif param.name == 'hover_thrust_n':
                 self.hover_thrust_n = float(param.value)
             elif param.name == 'hover_thrust_ratio':
@@ -744,6 +814,69 @@ class ArduPilotMavlinkBridge(Node):
         vd_ned = float(-vz_in)
         self.mav_conn.mav.vision_speed_estimate_send(usec, vn_ned, ve_ned, vd_ned)
 
+    def rc_override_callback(self, msg: Int32MultiArray):
+        """接收 `/ardupilot/rc_override` [ch1..ch8] 並發送 MAVLink RC_CHANNELS_OVERRIDE (供無遙控器桌測)"""
+        if not self.enable_rc_override or not self.connected or self.mav_conn is None:
+            return
+        ch = self.clamp_rc_channels(msg.data)
+        self.mav_conn.mav.rc_channels_override_send(
+            self.mav_conn.target_system,
+            self.mav_conn.target_component,
+            *ch
+        )
+
+    def sim_gps_callback(self, msg: NavSatFix):
+        """接收 `/sim_sensor/gps_fix` 並透過 MAVLink GPS_INPUT 注入實體 H7V1 EKF3"""
+        if not self.enable_sim_gps or not self.connected or self.mav_conn is None:
+            return
+        lat = float(msg.latitude)
+        lon = float(msg.longitude)
+        alt = float(msg.altitude)
+        if not (math.isfinite(lat) and math.isfinite(lon) and math.isfinite(alt)):
+            return
+        now_us = int(time.time() * 1e6)
+        gps_sec = max(0.0, time.time() - 315964800.0)  # Unix epoch (1970-01-01) -> GPS epoch (1980-01-06)
+        gps_week = int(gps_sec // 604800.0)
+        gps_week_ms = int((gps_sec % 604800.0) * 1000.0)
+        self.mav_conn.mav.gps_input_send(
+            now_us,
+            0,  # gps_id
+            0,  # ignore_flags: all 3D fields valid
+            gps_week_ms,
+            gps_week,
+            3,  # fix_type: 3D Fix
+            int(round(lat * 1e7)),
+            int(round(lon * 1e7)),
+            alt,
+            0.8,  # hdop
+            1.0,  # vdop
+            0.0, 0.0, 0.0,  # vn, ve, vd
+            0.25,  # speed_accuracy
+            0.5,   # horiz_accuracy
+            0.8,   # vert_accuracy
+            12,    # satellites_visible
+        )
+
+    def sim_rangefinder_callback(self, msg: Float64):
+        """接收 `/sim_sensor/rangefinder` (m) 並透過 MAVLink DISTANCE_SENSOR (向下) 注入實體 H7V1"""
+        if not self.enable_sim_rangefinder or not self.connected or self.mav_conn is None:
+            return
+        dist_m = float(msg.data)
+        if not math.isfinite(dist_m):
+            return
+        dist_cm = max(5, min(4000, int(round(dist_m * 100.0))))
+        now_ms = int(time.monotonic() * 1000.0) & 0xFFFFFFFF
+        self.mav_conn.mav.distance_sensor_send(
+            now_ms,
+            5,      # min_distance cm
+            4000,   # max_distance cm
+            dist_cm,
+            getattr(mavutil.mavlink, 'MAV_DISTANCE_SENSOR_LASER', 0),
+            0,      # id
+            getattr(mavutil.mavlink, 'MAV_SENSOR_ROTATION_PITCH_270', 25),
+            0,      # covariance
+        )
+
     def cmd_vel_callback(self, msg: Twist):
         """
         將上層發布之世界座標系速度 `/cmd_vel` (World ENU: vx=East, vy=North, vz=Up)
@@ -794,6 +927,16 @@ class ArduPilotMavlinkBridge(Node):
             return
         elif msg.angular.y < -1.5:
             self.set_arducopter_mode('LAND')
+            return
+
+        # 若設定為虛擬 RC 遙控模式，直接將鍵盤 /teleop_cmd 映射為 RC_CHANNELS_OVERRIDE (適用 STABILIZE / ALT_HOLD)
+        if self.control_mode == 'rc_override' and self.enable_rc_override:
+            ch = self.teleop_to_rc_channels(msg.linear.x, msg.linear.y, msg.linear.z, msg.angular.z)
+            self.mav_conn.mav.rc_channels_override_send(
+                self.mav_conn.target_system,
+                self.mav_conn.target_component,
+                *ch
+            )
             return
 
         # 若上層 mission_planner 正在以 50Hz 發送世界系 /cmd_vel，避免重複發送衝突的機體系速度封包
@@ -1044,6 +1187,12 @@ class ArduPilotMavlinkBridge(Node):
                 )
                 self.ekf_healthy = self.evaluate_ekf_health(self.ekf_flags, require_horiz=need_horiz)
                 self.ekf_nav_ready = self.evaluate_ekf_health(self.ekf_flags, require_horiz=True)
+                if self.ekf_flags != self._last_logged_ekf_flags:
+                    self._last_logged_ekf_flags = self.ekf_flags
+                    self.get_logger().info(
+                        f"🧭 [EKF3 狀態] flags=0x{self.ekf_flags:04x} ({self.describe_ekf_flags(self.ekf_flags)}) "
+                        f"| healthy={self.ekf_healthy} | nav_ready={self.ekf_nav_ready}"
+                    )
                 ekf_msg = Bool()
                 ekf_msg.data = self.ekf_healthy
                 self.ekf_pub.publish(ekf_msg)
@@ -1126,6 +1275,19 @@ class ArduPilotMavlinkBridge(Node):
 
         self.odom_pub.publish(odom)
         self.sitl_odom_pub.publish(odom)
+
+        tf_msg = TransformStamped()
+        tf_msg.header.stamp = now
+        tf_msg.header.frame_id = 'odom'
+        tf_msg.child_frame_id = 'base_link'
+        tf_msg.transform.translation.x = self.enu_x
+        tf_msg.transform.translation.y = self.enu_y
+        tf_msg.transform.translation.z = self.enu_z
+        tf_msg.transform.rotation.w = w
+        tf_msg.transform.rotation.x = x
+        tf_msg.transform.rotation.y = y
+        tf_msg.transform.rotation.z = z
+        self.tf_pub.publish(TFMessage(transforms=[tf_msg]))
 
     def publish_imu_raw(self):
         """發布翔大 H7V1 未融合之原始加速度與角速度話題 /imu/data_raw (50Hz)"""

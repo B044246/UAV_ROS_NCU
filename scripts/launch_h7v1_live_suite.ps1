@@ -1,10 +1,15 @@
-﻿# ==============================================================================
+# ==============================================================================
 # 翔大 SDMODEL H7V1 + ROS 2 + Gazebo 3D 數位孿生 + Mission Planner 一鍵可視化啟動腳本
 # 專案：UAV_ROS_NCU (國立中央大學無人機專題)
 # ==============================================================================
 
 param(
-    [switch]$TiltTranslate
+    [switch]$TiltTranslate,
+    [switch]$PwmLiftSim,
+    [switch]$RcOverride,
+    [switch]$Rviz,
+    [ValidateSet("none", "vio", "gps", "both")]
+    [string]$SynthSensor = "none"
 )
 
 $ErrorActionPreference = "Stop"
@@ -45,7 +50,14 @@ if ($existingHub) {
 }
 
 # 4. 開啟三個獨立可視化終端視窗 (COM Bridge + ROS 2/Gazebo 3D Twin + ROS 2 Telemetry HUD)
-$tiltEnv = if ($TiltTranslate) { "TWIN_TILT_TRANSLATE=true " } else { "" }
+$envParts = @()
+if ($TiltTranslate) { $envParts += "TWIN_TILT_TRANSLATE=true" }
+if ($PwmLiftSim) { $envParts += "TWIN_PWM_LIFT_SIM=true" }
+if ($RcOverride) { $envParts += "TWIN_RC_OVERRIDE=true TWIN_CONTROL_MODE=rc_override" }
+if ($Rviz) { $envParts += "TWIN_RVIZ=true" }
+if ($SynthSensor -in @("vio", "both")) { $envParts += "TWIN_SYNTH_VIO=true TWIN_SIM_RNG=true" }
+if ($SynthSensor -in @("gps", "both")) { $envParts += "TWIN_SIM_GPS=true TWIN_SIM_RNG=true" }
+$tiltEnv = if ($envParts.Count -gt 0) { ($envParts -join " ") + " " } else { "" }
 Start-Process -FilePath $PythonExe -ArgumentList "`"$BridgeScript`" --port $h7v1Port --baud 115200" -WorkingDirectory $RepoRoot
 Start-Sleep -Milliseconds 700
 Start-Process -FilePath "wsl.exe" -ArgumentList "-d Ubuntu-24.04 -- bash -c `"${tiltEnv}bash /mnt/d/uav_ros_ncu/scripts/run_h7v1_twin_wsl.sh`"" -WorkingDirectory $RepoRoot

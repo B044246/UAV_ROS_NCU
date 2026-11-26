@@ -14,6 +14,15 @@ ros2 launch drone_description hardware_h7v1.launch.py \
     launch_gazebo_twin:=true \
     twin_profile:=alan_x150_4s \
     twin_tilt_translate:="${TWIN_TILT_TRANSLATE:-false}" \
+    twin_pwm_lift_sim:="${TWIN_PWM_LIFT_SIM:-false}" \
+    launch_rviz:="${TWIN_RVIZ:-false}" \
+    enable_rc_override:="${TWIN_RC_OVERRIDE:-false}" \
+    enable_sim_gps:="${TWIN_SIM_GPS:-false}" \
+    enable_sim_rangefinder:="${TWIN_SIM_RNG:-false}" \
+    publish_synth_vio:="${TWIN_SYNTH_VIO:-false}" \
+    publish_synth_gps:="${TWIN_SIM_GPS:-false}" \
+    publish_synth_rangefinder:="${TWIN_SIM_RNG:-false}" \
+    control_mode:="${TWIN_CONTROL_MODE:-velocity}" \
     battery_cells:=4 \
     nominal_voltage:=16.0 \
     battery_warn_voltage:=14.2 \

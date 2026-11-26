@@ -21,7 +21,8 @@ rclpy_mod.node = node_mod
 for mod in [
     'rcl_interfaces', 'rcl_interfaces.msg',
     'geometry_msgs', 'geometry_msgs.msg', 'nav_msgs', 'nav_msgs.msg',
-    'sensor_msgs', 'sensor_msgs.msg', 'std_msgs', 'std_msgs.msg', 'pymavlink'
+    'sensor_msgs', 'sensor_msgs.msg', 'std_msgs', 'std_msgs.msg',
+    'tf2_msgs', 'tf2_msgs.msg', 'pymavlink'
 ]:
     if mod not in sys.modules:
         sys.modules[mod] = MagicMock()
@@ -40,6 +41,7 @@ def test_ast():
         'src/drone_description/launch/sim.launch.py',
         'scripts/h7v1_com_udp_bridge.py',
         'scripts/test_and_configure_h7v1_live.py',
+        'scripts/test_h7v1_bench_suite.py',
     ]
     for f in files:
         py_compile.compile(f, doraise=True)
@@ -330,8 +332,27 @@ def test_gazebo_twin_and_windows_utf8():
             self.zero_alt_on_first_msg = True
             self.max_xy_m = 5.0
             self.tilt_translate = False
-            self.tilt_speed_gain = 1.8
+            self.tilt_speed_mps = 1.8
             self.tilt_deadzone_rad = 0.052
+            self.virt_x = self.virt_y = 0.0
+            self.virt_z = 0.60
+            self.virt_vx = self.virt_vy = self.virt_vz = 0.0
+            self.pwm_lift_sim = False
+            self.drone_mass_kg = 0.244
+            self.max_motor_thrust_n = 4.2
+            self.motor_pwms = [1000.0, 1000.0, 1000.0, 1000.0]
+            self.is_armed = False
+            self.publish_synth_vio = True
+            self.publish_synth_gps = True
+            self.publish_synth_rangefinder = True
+            self.home_lat = 24.9678
+            self.home_lon = 121.1953
+            self.home_alt_m = 140.0
+            self._synth_tick = 0
+            self.vision_odom_pub = MagicMock()
+            self.synth_gps_pub = MagicMock()
+            self.synth_rng_pub = MagicMock()
+            self.get_clock = lambda: MagicMock()
             self._last_tilt_time = None
 
     t = FakeTwin()
@@ -345,15 +366,45 @@ def test_gazebo_twin_and_windows_utf8():
     t._update_pose(0.0, 0.0, 11.0, 0.0, 0.0, 0.0, 1.0)
     assert abs(t.pz - 0.15) < 1e-6
 
-    # 4. Windows cp950 encoding safety check on h7v1_com_udp_bridge.py
+    # 4. PWM thrust + lift physics + synthetic VIO/GPS/Rangefinder helpers
+    assert t.compute_pwm_total_thrust([1500, 1500, 1500, 1500], False) == 0.0
+    hover_n = t.compute_pwm_total_thrust([1350, 1350, 1350, 1350], True)
+    assert hover_n > 2.393, f"Expected thrust > weight, got {hover_n}"
+    t.pwm_lift_sim = True
+    t.is_armed = True
+    t.motor_pwms = [1500.0, 1500.0, 1500.0, 1500.0]
+    for _ in range(15):
+        t._step_pwm_physics(0.03)
+    assert t.pz > 0.62 and t.virt_vz > 0.0, f"PWM lift did not rise: pz={t.pz}, vz={t.virt_vz}"
+    t._publish_synthetic_sensors()
+    assert t.vision_odom_pub.publish.called and t.synth_gps_pub.publish.called and t.synth_rng_pub.publish.called
+
+    # 5. RC_CHANNELS_OVERRIDE & EKF bitmask helpers + RViz2 config + launch args
+    import ardupilot_mavlink_bridge as bridge_mod
+    assert bridge_mod.ArduPilotMavlinkBridge.clamp_rc_channels([500, 2500, 0, 65535]) == [800, 2200, 0, 65535, 0, 0, 0, 0]
+    rc_out = bridge_mod.ArduPilotMavlinkBridge.teleop_to_rc_channels(1.2, -0.6, 0.5, -0.5)
+    assert rc_out[0] > 1500 and rc_out[1] < 1500 and rc_out[2] > 1500 and rc_out[3] > 1500
+    assert 'ATT' in bridge_mod.ArduPilotMavlinkBridge.describe_ekf_flags(0x0F)
+    assert os.path.isfile('src/drone_description/rviz/h7v1_twin.rviz'), "Missing RViz2 config h7v1_twin.rviz"
+    with open('src/drone_description/launch/hardware_h7v1.launch.py', 'r', encoding='utf-8') as f:
+        hw_launch = f.read()
+    for arg_tok in (
+        "'launch_rviz'", "'twin_pwm_lift_sim'", "'enable_rc_override'",
+        "'enable_sim_gps'", "'enable_sim_rangefinder'",
+        "'publish_synth_vio'", "'publish_synth_gps'", "'publish_synth_rangefinder'",
+    ):
+        assert arg_tok in hw_launch, f"Missing launch argument {arg_tok} in hardware_h7v1.launch.py"
+
+    # 6. Windows cp950 encoding safety check on h7v1_com_udp_bridge.py & test_h7v1_bench_suite.py
     cp950_env = os.environ.copy()
     cp950_env['PYTHONIOENCODING'] = 'cp950'
-    res = subprocess.run(
-        [sys.executable, 'scripts/h7v1_com_udp_bridge.py', '--help'],
-        env=cp950_env, capture_output=True, text=True, timeout=5
-    )
-    assert res.returncode == 0, f"h7v1_com_udp_bridge.py failed under cp950: {res.stderr}"
-    print("  [PASS] GazeboH7V1Twin 四元數防呆、高度歸零/夾限與 cp950 安全編碼驗證通過")
+    for win_script in ('scripts/h7v1_com_udp_bridge.py', 'scripts/test_h7v1_bench_suite.py'):
+        res = subprocess.run(
+            [sys.executable, win_script, '--help'],
+            env=cp950_env, capture_output=True, text=True, timeout=5
+        )
+        assert res.returncode == 0, f"{win_script} failed under cp950: {res.stderr}"
+    print("  [PASS] GazeboH7V1Twin PWM 升力/合成感測、RC_OVERRIDE、EKF 旗標、RViz2 與 cp950 驗證全部通過")
 
 
 if __name__ == '__main__':

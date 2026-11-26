@@ -21,7 +21,7 @@ setup(
         'test': [
             'pytest',
         ],
-    },  
+    },
     entry_points={
         'console_scripts': [
             'mission_planner = drone_mission_planner.mission_planner:main',

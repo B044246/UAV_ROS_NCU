@@ -18,6 +18,8 @@
 | 🎨 **`alan_x150_h7v1_assembly.obj`** | **Wavefront OBJ** | **Blender、Rhino、網格檢視器** | 由 Inventor 原生匯出之幾何視覺模型。 |
 | 🖨️ **`alan_x150_h7v1_assembly.stl`** | **3D 網格 (Binary STL)** | **Cura、Bambu Studio、PrusaSlicer** | 全機組裝切片網格（1:1 公釐單位，$179.76\times 161.77\times 43.43\text{ mm}$）。 |
 | 👁️ **`alan_x150_h7v1_assembly.glb`** | **glTF 2.0 Binary** | **Windows 內建「3D 檢視器」**、Web 檢視器 | 由 Inventor 原生匯出（公尺比例），雙擊即時預覽。 |
+| ✂️ **`dxf/*.dxf`** | **AutoCAD ASCII DXF (mm)** | **碳纖板 CNC 銑削加工** | 由 `scripts/export_alan_x150_dxf.ps1` 自 `.ipt` 解析 B-Rep 匯出 5 片碳纖板 1:1 輪廓（`OUTER_PROFILE` / `INNER_CUTOUTS` 圖層）。 |
+| 🧩 **`tpu_mounts/*.stl`** | **Watertight TPU 95A STL (mm)** | **FDM 3D 列印配件** | 由 `scripts/build_tpu_mounts.py` 建置：`tpu_elrs_cap_mount.stl`（後鋁柱電容+高置避槳 ELRS 天線座）、`tpu_gps_compass_mount.stl`（$-13.325^\circ$ 補償頂板斜度使水平為 $0^\circ$ 之 GPS+羅盤座）、`tpu_flow_tof_mount.stl`（機腹上掀裝入光流+ToF座）。 |
 
 ---
 

@@ -95,6 +95,24 @@
    ```
 5. 回到 Windows Mission Planner，右上角改選 **`UDP`**，點選 **[Connect]**，通訊埠輸入 **`14550`** 即可同時雙向連線！
 
+### 步驟 2.4：單板進階模擬、虛擬 RC 混控與合成定位體檢（僅插 H7V1 適用）
+當手邊只有 H7V1 裸板（無電調/馬達/電池/遙控接收機/GPS）且維持官方原版 **`ArduCopter V4.7.1`** 韌體時，可啟用以下單板模擬與自動化體檢功能：
+
+1. **自動化單板進階體檢套件 (`test_h7v1_bench_suite.py`)**：
+   確認 Mission Planner 已中斷連線並釋放 `COM3` 後，於 Windows 執行：
+   ```powershell
+   python scripts\test_h7v1_bench_suite.py --port COM3 --baud 115200 --synth-mode both
+   ```
+   依序驗證：**BMI270 / BMP280 50Hz 取樣率與靜止噪聲 RMS**、**無槳解鎖發送 `RC_CHANNELS_OVERRIDE` 實測 `FRAME_TYPE=12` (BetaFlight-X) M1~M4 混控極性**、**板載 128MB DataFlash `LOG_ENTRY` 日誌介面**，以及 **`VISION_POSITION_ESTIMATE` / `GPS_INPUT` / `DISTANCE_SENSOR` 合成定位注入**。
+2. **一鍵雙棲虛擬試飛 + PWM 升力模擬 + RViz2 視覺化**：
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\launch_h7v1_live_suite.ps1 -PwmLiftSim -RcOverride -SynthSensor both -Rviz
+   ```
+   - `-RcOverride`：允許 `ardupilot_mavlink_bridge` 透過 `/ardupilot/rc_override` 或鍵盤遙控 (`teleop_keyboard.py`、`control_mode:=rc_override`) 發送虛擬 8 通道 `RC_CHANNELS_OVERRIDE` 驅動 H7V1 真實解鎖與混控。
+   - `-PwmLiftSim`：`gazebo_h7v1_twin` 依 `/ardupilot/motor_outputs` (M1~M4 實機 PWM) 與 `/ardupilot/armed_state` 積分推力升空高度與水平投影位移（不再只停在原地旋轉）。
+   - `-SynthSensor vio|gps|both`：將數位孿生虛擬位姿同步轉發為室內 VIO（`/vision_odom` $\rightarrow$ `VISION_POSITION_ESTIMATE` + `DISTANCE_SENSOR`）或室外 GPS（`/sim_sensor/gps_fix` $\rightarrow$ `GPS_INPUT`）注入 H7V1 EKF3。
+   - `-Rviz`：同時啟動 `robot_state_publisher` 與 RViz2（[`h7v1_twin.rviz`](file:///D:/uav_ros_ncu/src/drone_description/rviz/h7v1_twin.rviz)）即時檢視 `/tf` (`odom -> base_link`)、IMU 箭頭與軌跡。
+
 ---
 
 ## 3. 第二階段 SOP：內建 IMU、姿態、馬達與電壓數據驗證

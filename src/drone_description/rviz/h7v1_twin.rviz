@@ -1,0 +1,91 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+    Property Tree Widget:
+      Expanded:
+        - /Global Options1
+        - /TF1
+        - /Imu1
+        - /Pose1
+      Splitter Ratio: 0.5
+  - Class: rviz_common/Views
+    Name: Views
+    Splitter Ratio: 0.5
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Alpha: 0.5
+      Cell Size: 0.5
+      Class: rviz_default_plugins/Grid
+      Color: 160; 160; 164
+      Enabled: true
+      Name: Grid
+      Plane: XY
+      Plane Cell Count: 16
+      Reference Frame: <Fixed Frame>
+    - Class: rviz_default_plugins/RobotModel
+      Description Topic:
+        Value: /robot_description
+      Enabled: true
+      Name: RobotModel
+    - Class: rviz_default_plugins/TF
+      Enabled: true
+      Frame Timeout: 15
+      Frames:
+        All Enabled: true
+      Marker Scale: 0.25
+      Name: TF
+      Show Arrows: true
+      Show Axes: true
+      Show Names: true
+    - Class: rviz_default_plugins/Imu
+      Enabled: true
+      Name: Imu
+      Topic:
+        Value: /imu/data
+    - Class: rviz_default_plugins/Pose
+      Alpha: 1
+      Color: 255; 85; 0
+      Enabled: true
+      Head Length: 0.08
+      Head Radius: 0.04
+      Name: Pose
+      Shaft Length: 0.25
+      Shaft Radius: 0.02
+      Shape: Arrow
+      Topic:
+        Value: /ardupilot/pose
+    - Class: rviz_default_plugins/Odometry
+      Angle Tolerance: 0.1
+      Enabled: true
+      Keep: 80
+      Name: Odometry
+      Position Tolerance: 0.05
+      Topic:
+        Value: /odom
+  Enabled: true
+  Global Options:
+    Background Color: 38; 42; 50
+    Fixed Frame: odom
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/FocusCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 0.9
+      Focal Point:
+        X: 0
+        Y: 0
+        Z: 0.3
+      Name: Current View
+      Pitch: 0.45
+      Yaw: 0.78
+Window Geometry:
+  Height: 760
+  Width: 1120
+  X: 60
+  Y: 60

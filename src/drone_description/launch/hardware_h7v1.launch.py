@@ -21,16 +21,25 @@ import xacro
 
 
 def _create_gazebo_twin_nodes(context, *args, **kwargs):
-    launch_twin = LaunchConfiguration('launch_gazebo_twin').perform(context).strip().lower()
-    if launch_twin not in ('true', '1', 'yes'):
+    launch_twin = LaunchConfiguration('launch_gazebo_twin').perform(context).strip().lower() in ('true', '1', 'yes')
+    launch_rviz = LaunchConfiguration('launch_rviz').perform(context).strip().lower() in ('true', '1', 'yes')
+    if not launch_twin and not launch_rviz:
         return []
 
     pkg_path = get_package_share_directory('drone_description')
     twin_profile = LaunchConfiguration('twin_profile').perform(context).strip().lower()
     headless = LaunchConfiguration('twin_headless').perform(context).strip().lower() in ('true', '1', 'yes')
     tilt_translate = LaunchConfiguration('twin_tilt_translate').perform(context).strip().lower() in ('true', '1', 'yes')
+    pwm_lift_sim = LaunchConfiguration('twin_pwm_lift_sim').perform(context).strip().lower() in ('true', '1', 'yes')
+    publish_synth_vio = LaunchConfiguration('publish_synth_vio').perform(context).strip().lower() in ('true', '1', 'yes')
+    publish_synth_gps = LaunchConfiguration('publish_synth_gps').perform(context).strip().lower() in ('true', '1', 'yes')
+    publish_synth_rangefinder = LaunchConfiguration('publish_synth_rangefinder').perform(context).strip().lower() in ('true', '1', 'yes')
     base_alt_str = LaunchConfiguration('twin_base_altitude').perform(context).strip()
     base_alt = float(base_alt_str) if base_alt_str else 0.60
+    mass_str = LaunchConfiguration('mass').perform(context).strip()
+    mass_kg = float(mass_str) if mass_str else 0.244
+    max_total_str = LaunchConfiguration('max_total_thrust_n').perform(context).strip()
+    max_motor_n = (float(max_total_str) / 4.0) if max_total_str else 4.2
 
     if twin_profile in ('180_micro', 'micro_180', 'quadrotor'):
         xacro_file = os.path.join(pkg_path, 'urdf', 'quadrotor.urdf.xacro')
@@ -50,6 +59,52 @@ def _create_gazebo_twin_nodes(context, *args, **kwargs):
     )
     robot_desc = doc.toprettyxml(indent='  ')
 
+    nodes = []
+    rsp_node = Node(
+        package='robot_state_publisher',
+        executable='robot_state_publisher',
+        parameters=[{'robot_description': robot_desc}],
+        output='screen',
+    )
+    nodes.append(rsp_node)
+
+    if launch_rviz:
+        rviz_cfg = os.path.join(pkg_path, 'rviz', 'h7v1_twin.rviz')
+        rviz_args = ['-d', rviz_cfg] if os.path.isfile(rviz_cfg) else []
+        nodes.append(Node(
+            package='rviz2',
+            executable='rviz2',
+            arguments=rviz_args,
+            output='screen',
+        ))
+
+    if not launch_twin:
+        if publish_synth_vio or publish_synth_gps or publish_synth_rangefinder:
+            nodes.append(Node(
+                package='ardupilot_drone_core',
+                executable='gazebo_h7v1_twin.py',
+                name='gazebo_h7v1_twin',
+                parameters=[{
+                    'pose_topic': '/ardupilot/pose',
+                    'odom_topic': '/odom',
+                    'world_name': 'empty',
+                    'model_name': 'quadrotor',
+                    'base_altitude': base_alt,
+                    'update_rate_hz': 30.0,
+                    'tilt_translate': tilt_translate,
+                    'pwm_lift_sim': pwm_lift_sim,
+                    'drone_mass_kg': mass_kg,
+                    'max_motor_thrust_n': max_motor_n,
+                    'publish_synth_vio': publish_synth_vio,
+                    'publish_synth_gps': publish_synth_gps,
+                    'publish_synth_rangefinder': publish_synth_rangefinder,
+                    'auto_focus_camera': False,
+                    'headless': True,
+                }],
+                output='screen',
+            ))
+        return nodes
+
     drone_world = os.path.join(pkg_path, 'worlds', 'drone_world.sdf')
     world_file = drone_world if os.path.isfile(drone_world) else 'empty.sdf'
 
@@ -60,13 +115,6 @@ def _create_gazebo_twin_nodes(context, *args, **kwargs):
 
     gazebo_proc = ExecuteProcess(
         cmd=gz_args,
-        output='screen',
-    )
-
-    rsp_node = Node(
-        package='robot_state_publisher',
-        executable='robot_state_publisher',
-        parameters=[{'robot_description': robot_desc}],
         output='screen',
     )
 
@@ -96,6 +144,12 @@ def _create_gazebo_twin_nodes(context, *args, **kwargs):
             'base_altitude': base_alt,
             'update_rate_hz': 30.0,
             'tilt_translate': tilt_translate,
+            'pwm_lift_sim': pwm_lift_sim,
+            'drone_mass_kg': mass_kg,
+            'max_motor_thrust_n': max_motor_n,
+            'publish_synth_vio': publish_synth_vio,
+            'publish_synth_gps': publish_synth_gps,
+            'publish_synth_rangefinder': publish_synth_rangefinder,
             'auto_focus_camera': True,
             'headless': headless,
         }],
@@ -109,7 +163,8 @@ def _create_gazebo_twin_nodes(context, *args, **kwargs):
         )
     )
 
-    return [rsp_node, gazebo_proc, spawn_entity, pose_bridge, delayed_twin_sync]
+    nodes.extend([gazebo_proc, spawn_entity, pose_bridge, delayed_twin_sync])
+    return nodes
 
 
 def generate_launch_description():
@@ -294,6 +349,54 @@ def generate_launch_description():
         description='Enable tilt-driven XY kinematic translation in Gazebo Digital Twin when bare H7V1 board has no GPS/VIO'
     )
 
+    twin_pwm_lift_sim_arg = DeclareLaunchArgument(
+        'twin_pwm_lift_sim',
+        default_value='false',
+        description='Drive Gazebo 3D twin vertical lift and XY thrust projection from real H7V1 M1-M4 PWM'
+    )
+
+    launch_rviz_arg = DeclareLaunchArgument(
+        'launch_rviz',
+        default_value='false',
+        description='Launch RViz2 displaying H7V1 TF (odom->base_link FLU), IMU vector, pose, and URDF model'
+    )
+
+    enable_rc_override_arg = DeclareLaunchArgument(
+        'enable_rc_override',
+        default_value='false',
+        description='Allow virtual RC override (/ardupilot/rc_override or /teleop_cmd in rc_override mode) to drive H7V1'
+    )
+
+    enable_sim_gps_arg = DeclareLaunchArgument(
+        'enable_sim_gps',
+        default_value='false',
+        description='Forward /sim_sensor/gps_fix to H7V1 via MAVLink GPS_INPUT'
+    )
+
+    enable_sim_rangefinder_arg = DeclareLaunchArgument(
+        'enable_sim_rangefinder',
+        default_value='false',
+        description='Forward /sim_sensor/rangefinder to H7V1 via MAVLink DISTANCE_SENSOR'
+    )
+
+    publish_synth_vio_arg = DeclareLaunchArgument(
+        'publish_synth_vio',
+        default_value='false',
+        description='Publish synthetic /vision_odom from Digital Twin to H7V1 EKF3'
+    )
+
+    publish_synth_gps_arg = DeclareLaunchArgument(
+        'publish_synth_gps',
+        default_value='false',
+        description='Publish synthetic /sim_sensor/gps_fix from Digital Twin to H7V1 EKF3'
+    )
+
+    publish_synth_rangefinder_arg = DeclareLaunchArgument(
+        'publish_synth_rangefinder',
+        default_value='false',
+        description='Publish synthetic /sim_sensor/rangefinder from Digital Twin to H7V1'
+    )
+
     # 1. 翔大 H7V1 MAVLink 雙向通訊橋接節點
     mavlink_bridge_node = Node(
         package='ardupilot_drone_core',
@@ -307,6 +410,9 @@ def generate_launch_description():
             'odom_topic': '/odom',
             'vision_odom_topic': LaunchConfiguration('vision_odom_topic'),
             'enable_vision_odom': LaunchConfiguration('enable_vision_odom'),
+            'enable_rc_override': LaunchConfiguration('enable_rc_override'),
+            'enable_sim_gps': LaunchConfiguration('enable_sim_gps'),
+            'enable_sim_rangefinder': LaunchConfiguration('enable_sim_rangefinder'),
             'takeoff_altitude': LaunchConfiguration('takeoff_altitude'),
             'auto_arm_and_takeoff': LaunchConfiguration('auto_arm_and_takeoff'),
             'control_mode': LaunchConfiguration('control_mode'),
@@ -400,6 +506,14 @@ def generate_launch_description():
         twin_headless_arg,
         twin_base_altitude_arg,
         twin_tilt_translate_arg,
+        twin_pwm_lift_sim_arg,
+        launch_rviz_arg,
+        enable_rc_override_arg,
+        enable_sim_gps_arg,
+        enable_sim_rangefinder_arg,
+        publish_synth_vio_arg,
+        publish_synth_gps_arg,
+        publish_synth_rangefinder_arg,
         mavlink_bridge_node,
         dashboard_node,
         teleop_node,

@@ -1,9 +1,10 @@
 import rclpy
 from rclpy.node import Node
-from std_msgs.msg import Float64MultiArray, Float64
+from std_msgs.msg import Float64, Float64MultiArray
 
 
 class MotorBridge(Node):
+
     def __init__(self):
         super().__init__('motor_bridge')
         # 訂閱 C++ 底層控制器發出的馬達轉速/推力陣列
@@ -19,7 +20,7 @@ class MotorBridge(Node):
         self.pub1 = self.create_publisher(Float64, '/quadrotor/cmd_thrust_rotor_1', 10)
         self.pub2 = self.create_publisher(Float64, '/quadrotor/cmd_thrust_rotor_2', 10)
         self.pub3 = self.create_publisher(Float64, '/quadrotor/cmd_thrust_rotor_3', 10)
-        self.get_logger().info("馬達物理升力橋接器已啟動，開始轉換推力至 Gazebo！")
+        self.get_logger().info('馬達物理升力橋接器已啟動，開始轉換推力至 Gazebo！')
 
     def callback(self, msg):
         if len(msg.data) >= 4:

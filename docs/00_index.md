@@ -3,7 +3,7 @@
 > **專案名稱**：`UAV_ROS_NCU`（國立中央大學無人機自主飛控與空間感知專題）  
 > **當前分支**：`autodev/2026-11-22`  
 > **目標硬體**：台灣翔大模型 **SDMODEL H7V1 (`SDMODELH7V1`)** / 台灣方舟科技 **ArkLab HJ743**（STM32H743 @ 480MHz）與 Gazebo Harmonic 200Hz SITL 雙軌系統  
-> **更新日期**：2026-11-22  
+> **更新日期**：2026-11-26  
 
 歡迎查閱 `UAV_ROS_NCU` 專案技術文件庫！本目錄採現代 **Docs-as-Code** 體系分類，將專案中的 ROS 2 系統架構、飛控核心數學、實機接線、答辯問答與理論講堂結構化管理。所有文件皆受 Git 版本控制並與程式碼同步演進。
 
@@ -29,7 +29,7 @@ docs/
 | :--- | :--- | :--- |
 | 🧭 **[ros2_foundations_and_project_architecture.md](./01_manuals/ros2_foundations_and_project_architecture.md)** | **【ROS 2 Jazzy 核心基礎與全系統架構全書】** 專為重新打穩 ROS 2 基礎設計，100% 對齊 `src/` 實碼：涵蓋 `docs/` 重整導覽、Workspace/Colcon 與雙重 Overlay 陷阱、Computation Graph（Node/Timer/Spin/單執行緒阻塞/`use_sim_time` 實況）、全 9 節點圖譜與 Topic/Service/Action/Parameter 總表（含 33+15+29+11 參數盤點）、QoS 與 `ROS_DOMAIN_ID`、Launch 與 `ros_gz_bridge`、TF2/URDF/REP 103/105/145，以及 CLI 除錯手冊與實碼提醒。 | **ROS 2 基礎重建必讀**、全專案架構總覽、除錯速查 |
 | 🛰️ **[mission_planner_sim_and_hardware_guide.md](./01_manuals/mission_planner_sim_and_hardware_guide.md)** | **【ArduPilot Mission Planner 模擬設定、操作與實機協作全攻略】** 釐清官方地面站 vs ROS 2 導航節點差異，手把手教導如何以 Gazebo Harmonic (`sim_mavlink_gcs_bridge.py`) 或內建 SITL 連線 Windows Mission Planner (UDP 14550)，完整涵蓋 HUD/地圖 `Fly To Here`/`PLAN` 航點上傳/PID 線上調參，以及與實體 `SDMODEL H7V1` 飛控三方協作安全規範。 | **Mission Planner 地面站必讀**、Gazebo 模擬聯調、航線規劃、實機協作 |
-| 🛸 **[h7v1_and_system_operation_guide.md](./01_manuals/h7v1_and_system_operation_guide.md)** | **【H7V1 實機與 Gazebo 模擬全棧操作教學指引】** 手把手教導如何操作本專案：手邊僅有 H7V1 裸板時的 Type-C 桌面單板測試 SOP（內建 BMI270 IMU 50Hz 話題 `/imu/data` 與 `/imu/data_raw`、三軸姿態 `/ardupilot/attitude`、各軸 PWM `/ardupilot/motor_outputs`）、官方 Mission Planner / QGC 雙向 UDP 14550 透傳、Gazebo 模擬器全功能操作（含 FPV 鏡頭 `/camera/image_raw`）與未來穿越機硬體加裝指南。 | **新手必讀**、H7V1 桌面單板測試、模擬器手把手操作、地面站雙向對接 |
+| 🛸 **[h7v1_and_system_operation_guide.md](./01_manuals/h7v1_and_system_operation_guide.md)** | **【H7V1 實機與 Gazebo 模擬全棧操作教學指引】** 手把手教導如何操作本專案：手邊僅有 H7V1 裸板時的 Type-C 桌面單板測試 SOP（BMI270 IMU 50Hz `/imu/data`、`/ardupilot/attitude`、`/ardupilot/motor_outputs`、`test_h7v1_bench_suite.py` 自動混控體檢、虛擬 RC 注入 `-RcOverride`、實機 PWM 驅動 Gazebo 3D 升空 `-PwmLiftSim`、合成 VIO/GPS 注入 EKF3 `-SynthSensor` 與 RViz2 `-Rviz`）、官方 Mission Planner / QGC 雙向 UDP 14550 透傳、Gazebo 模擬器全功能操作（含 FPV 鏡頭 `/camera/image_raw`）與未來穿越機硬體加裝指南。 | **新手必讀**、H7V1 桌面單板測試與合成試飛、模擬器手把手操作、地面站雙向對接 |
 | 🚀 **[boost_full_stack_manual.md](./01_manuals/boost_full_stack_manual.md)** | **【最核心全棧手冊】** 記錄底層 200Hz/100Hz C++ 飛控（5 態 Spool 軟啟動、AFF 角加速度前饋、線上懸停推力學習）、MAVLink 橋接器（H7V1 姿態/速度座標系校正、EKF3 水平健康度、2S~8S 低電壓返航、室內 VIO `VISION_POSITION_ESTIMATE`）與上層 8-態 FSM + L1 幾何航跡追隨器；含完整數學推導、`verify_boost_stack.py` 驗證與 SOP。 | 程式碼修改、實驗室調參、全功能實戰測試 |
 | 🛠️ **[xiangda_h7v1_handbook.md](./01_manuals/xiangda_h7v1_handbook.md)** | **【翔大 H7V1 專屬實機手冊】** 台灣翔大模型 `SDMODEL H7V1` (`SDMODELH7V1`) 官方硬體規格（單 BMI270、BMP280、128MB W25Nxx Flash）、`SERIAL0~7` 完整腳位表、`BATT_*` 電壓電流設定、桌面裸板參數檔 vs **ALAN X150 4S 實飛專用參數檔（室外 GPS+羅盤 / 室內 VIO+光流）**、Type-C 單板驗證與 3D 數位孿生 SOP。 | **主力實機飛控 (H7V1)** 裸板測試、實飛參數、硬體接線 |
 | 📐 **[inventor_cad_inspection_guide.md](./01_manuals/inventor_cad_inspection_guide.md)** | **【Autodesk Inventor CAD 檢查與實體對接操作手冊】** 手把手教導如何在 Autodesk Inventor 2020~2026+ 中開啟 `cad_models/` 之 180mm 試驗機 CAD 模型：STEP 實體多本體組合件 (`.step`)、OBJ+MTL 材質模型 (`.obj`)、STL 製造切片網格 (`.stl`) 與 Windows 即時預覽 (`.glb`)。含馬達軸距、旋翼防撞餘裕淨距 (29.5mm)、2D 工程圖 (`.idw`) 匯出與 FEA 應力模擬 SOP。 | **CAD/結構工程必讀**、機身尺寸複核、Inventor 操作、3D 列印配件二次開發 |

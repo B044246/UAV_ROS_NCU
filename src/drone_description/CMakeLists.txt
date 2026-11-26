@@ -23,7 +23,7 @@ if(BUILD_TESTING)
   ament_lint_auto_find_test_dependencies()
 endif()
 
-# 將我們寫的 launch, urdf, config, worlds, meshes 資料夾安裝到系統中
-install(DIRECTORY launch urdf config worlds meshes DESTINATION share/${PROJECT_NAME})
+# 將我們寫的 launch, urdf, config, worlds, meshes, rviz 資料夾安裝到系統中
+install(DIRECTORY launch urdf config worlds meshes rviz DESTINATION share/${PROJECT_NAME})
 
 ament_package()

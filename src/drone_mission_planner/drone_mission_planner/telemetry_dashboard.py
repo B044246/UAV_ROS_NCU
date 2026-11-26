@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-import rclpy
-from rclpy.node import Node
-from nav_msgs.msg import Odometry
-from std_msgs.msg import Float64, Float64MultiArray, String, Bool
-from geometry_msgs.msg import Twist, Vector3Stamped
-from sensor_msgs.msg import BatteryState, Imu
 import math
-import time
-import os
 import sys
 
+from geometry_msgs.msg import Twist, Vector3Stamped
+from nav_msgs.msg import Odometry
+import rclpy
+from rclpy.node import Node
+from sensor_msgs.msg import BatteryState, Imu
+from std_msgs.msg import Bool, Float64, Float64MultiArray, String
+
+
 class TelemetryDashboard(Node):
+
     def __init__(self):
         super().__init__('telemetry_dashboard')
 
@@ -51,7 +52,8 @@ class TelemetryDashboard(Node):
         self.sensor_sub = self.create_subscription(
             Float64MultiArray, '/drone/spatial_sensors', self.sensor_callback, 10)
 
-        # 訂閱真實飛控電量狀態、飛行模式、安全解鎖狀態與上層 8-態 FSM 狀態 (支援 翔大 H7V1 / ArkLab HJ743 / MAVLink Bridge)
+        # 訂閱真實飛控電量狀態、飛行模式、安全解鎖狀態與上層 8-態 FSM 狀態
+        # (支援 翔大 H7V1 / ArkLab HJ743 / MAVLink Bridge)
         self.battery_sub = self.create_subscription(
             BatteryState, '/battery_state', self.battery_callback, 10)
         self.mode_sub = self.create_subscription(
@@ -77,11 +79,11 @@ class TelemetryDashboard(Node):
         self.battery_voltage = 0.0
         self.battery_current = 0.0
         self.battery_percentage = 1.0
-        self.flight_mode_str = "STANDBY"
-        self.fsm_state_str = "STANDBY"
+        self.flight_mode_str = 'STANDBY'
+        self.fsm_state_str = 'STANDBY'
         self.is_armed = True
         self.ekf_healthy = True
-        self.spool_state_str = "THROTTLE_UNLIMITED"
+        self.spool_state_str = 'THROTTLE_UNLIMITED'
         self.limit_rp = False
         self.limit_yaw = False
         self.wp_idx = 0
@@ -122,7 +124,7 @@ class TelemetryDashboard(Node):
 
         # 馬達推力 (N)
         self.motor_thrusts = [0.0, 0.0, 0.0, 0.0]
-        
+
         # 統計
         self.last_odom_time = 0.0
         self.odom_count = 0
@@ -161,7 +163,7 @@ class TelemetryDashboard(Node):
         self.imu_gz = math.degrees(float(msg.angular_velocity.z))
         if not self.has_odom and not self.has_ardupilot_attitude:
             q = msg.orientation
-            norm_sq = q.w*q.w + q.x*q.x + q.y*q.y + q.z*q.z
+            norm_sq = q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z
             if abs(norm_sq - 1.0) < 0.1:
                 sinr_cosp = 2.0 * (q.w * q.x + q.y * q.z)
                 cosr_cosp = 1.0 - 2.0 * (q.x * q.x + q.y * q.y)
@@ -193,7 +195,7 @@ class TelemetryDashboard(Node):
     def status_callback(self, msg: String):
         self.has_bridge_status = True
         txt = str(msg.data)
-        self.bridge_connected = txt.startswith("CONNECTED")
+        self.bridge_connected = txt.startswith('CONNECTED')
 
     def battery_callback(self, msg: BatteryState):
         self.has_battery = True
@@ -319,7 +321,8 @@ class TelemetryDashboard(Node):
 
     def get_effective_motor_thrusts(self):
         """
-        取得各軸馬達推力 (N) 與總推力 (N)：
+        取得各軸馬達推力 (N) 與總推力 (N).
+
         - 模擬模式 (has_motors=True)：直接使用 `/velocity_controller/commands` 之 4 軸真實推力；
         - 實機 PWM 模式 (has_ardupilot_motors=True)：依據真實馬達 PWM (1000~2000µs)
           解算各軸推力 (最大單軸推力估算為 learned_hover_thrust * 0.75 或保底 8.5N)；
@@ -350,7 +353,7 @@ class TelemetryDashboard(Node):
         return [0.0, 0.0, 0.0, 0.0], 0.0
 
     def calc_rpm(self, thrust_n):
-        """空氣動力學估算轉速: T = kt * (RPM)^2, kt ≈ 1.2e-7 N/(RPM)^2"""
+        """空氣動力學估算轉速: T = kt * (RPM)^2, kt ≈ 1.2e-7 N/(RPM)^2."""
         if thrust_n <= 0.001:
             return 0
         kt = 1.2e-7
@@ -358,123 +361,216 @@ class TelemetryDashboard(Node):
         return int(round(rpm))
 
     def progress_bar(self, val, max_val=6.0, length=18):
-        """繪製平滑文字長條圖"""
+        """繪製平滑文字長條圖."""
         ratio = max(0.0, min(1.0, val / max_val))
         filled = int(round(length * ratio))
-        bar = "█" * filled + "░" * (length - filled)
+        bar = '█' * filled + '░' * (length - filled)
         percent = ratio * 100.0
-        return f"[{bar}] {percent:5.1f}%"
+        return f'[{bar}] {percent:5.1f}%'
 
     def render_dashboard(self):
         # ANSI 控制碼：清除畫面並將游標移至左上角
         output = []
-        output.append("\033[2J\033[H")
-        
+        output.append('\033[2J\033[H')
+
         # 標題欄
-        output.append("\033[1;36m========================================================================\033[0m")
-        output.append("\033[1;37;44m        🛸 NCU UAV TELEMETRY & SPATIAL DASHBOARD - ROS 2 JAZZY         \033[0m")
-        output.append("\033[1;36m========================================================================\033[0m")
+        sep_line = '\033[1;36m' + '=' * 72 + '\033[0m'
+        sub_sep = '\033[0;34m' + '-' * 72 + '\033[0m'
+        output.append(sep_line)
+        output.append(
+            '\033[1;37;44m        🛸 NCU UAV TELEMETRY & SPATIAL DASHBOARD'
+            ' - ROS 2 JAZZY         \033[0m'
+        )
+        output.append(sep_line)
 
         # 飛行模式與通訊狀態
-        status_color = "\033[1;32m" if (self.has_odom or self.bridge_connected or self.has_imu) else "\033[1;31m"
-        flight_state = "UNKNOWN"
+        is_online = self.has_odom or self.bridge_connected or self.has_imu
+        status_color = '\033[1;32m' if is_online else '\033[1;31m'
+        flight_state = 'UNKNOWN'
         dist_home = math.hypot(self.x - self.home_x, self.y - self.home_y)
         if not self.has_odom and not self.bridge_connected and not self.has_imu:
-            flight_state = "DISCONNECTED"
+            flight_state = 'DISCONNECTED'
         elif not self.has_odom and (self.bridge_connected or self.has_imu):
-            flight_state = f"{self.flight_mode_str} ({self.board_name} 實體桌面模式 - 無外部定位)"
-        elif self.flight_mode_str not in ["STANDBY", "UNKNOWN"]:
-            flight_state = f"{self.flight_mode_str} ({self.board_name} 實體模式)"
-        elif self.is_landing or self.fsm_state_str == "LANDING":
-            flight_state = "🛬 SMOOTH LANDING (平滑垂直降落中)"
+            flight_state = (
+                f'{self.flight_mode_str} ({self.board_name} 實體桌面模式 - 無外部定位)'
+            )
+        elif self.flight_mode_str not in ['STANDBY', 'UNKNOWN']:
+            flight_state = f'{self.flight_mode_str} ({self.board_name} 實體模式)'
+        elif self.is_landing or self.fsm_state_str == 'LANDING':
+            flight_state = '🛬 SMOOTH LANDING (平滑垂直降落中)'
         elif self.z < 0.15:
-            flight_state = "ON GROUND / STANDBY"
-        elif self.is_rth or self.fsm_state_str == "RTH":
-            flight_state = f"🏠 RETURNING HOME (一鍵返航中 | 距起點 {dist_home:.2f}m)"
-        elif self.is_patrol or self.fsm_state_str == "PATROL":
-            flight_state = f"🤖 AUTONOMOUS PATROL (航點 #{self.wp_idx} | XTE={self.cross_track_error:.2f}m)"
+            flight_state = 'ON GROUND / STANDBY'
+        elif self.is_rth or self.fsm_state_str == 'RTH':
+            flight_state = f'🏠 RETURNING HOME (一鍵返航中 | 距起點 {dist_home:.2f}m)'
+        elif self.is_patrol or self.fsm_state_str == 'PATROL':
+            flight_state = (
+                f'🤖 AUTONOMOUS PATROL (航點 #{self.wp_idx} | '
+                f'XTE={self.cross_track_error:.2f}m)'
+            )
         elif abs(self.z - self.target_z) < 0.15 and abs(self.vz) < 0.1:
-            flight_state = "STEADY HOVER (定高懸停中)"
+            flight_state = 'STEADY HOVER (定高懸停中)'
         elif self.vz > 0.1:
-            flight_state = "CLIMBING (升空中)"
+            flight_state = 'CLIMBING (升空中)'
         else:
-            flight_state = "MANEUVERING"
+            flight_state = 'MANEUVERING'
 
-        arm_badge = "\033[1;32mARMED\033[0m" if self.is_armed else "\033[1;31mDISARMED\033[0m"
-        ekf_badge = "\033[1;32mEKF_OK\033[0m" if self.ekf_healthy else "\033[1;31mEKF_WAIT\033[0m"
-        imu_badge = "\033[1;32mBMI270_OK\033[0m" if self.has_imu else "\033[1;33mNO_IMU\033[0m"
-        output.append(f" 📡 系統狀態: {status_color}{flight_state}\033[0m | FSM: \033[1;35m{self.fsm_state_str}\033[0m | {arm_badge} | {ekf_badge} | {imu_badge} | Odom: \033[1;33m{int(self.odom_freq):3d} Hz\033[0m")
-        output.append(f" ⚙️  馬達狀態: \033[1;36m{self.spool_state_str}\033[0m | 導航誤差: 距目標 \033[1;33m{self.dist_to_target:.2f}m\033[0m (L1 XTE=\033[1;32m{self.cross_track_error:.2f}m\033[0m) | 風場補償: ({self.wind_acc_x:+.2f}, {self.wind_acc_y:+.2f}) m/s²")
-        
+        arm_badge = '\033[1;32mARMED\033[0m' if self.is_armed else '\033[1;31mDISARMED\033[0m'
+        ekf_badge = '\033[1;32mEKF_OK\033[0m' if self.ekf_healthy else '\033[1;31mEKF_WAIT\033[0m'
+        imu_badge = '\033[1;32mBMI270_OK\033[0m' if self.has_imu else '\033[1;33mNO_IMU\033[0m'
+        output.append(
+            f' 📡 系統狀態: {status_color}{flight_state}\033[0m | '
+            f'FSM: \033[1;35m{self.fsm_state_str}\033[0m | '
+            f'{arm_badge} | {ekf_badge} | {imu_badge} | '
+            f'Odom: \033[1;33m{int(self.odom_freq):3d} Hz\033[0m'
+        )
+        output.append(
+            f' ⚙️  馬達狀態: \033[1;36m{self.spool_state_str}\033[0m | '
+            f'導航誤差: 距目標 \033[1;33m{self.dist_to_target:.2f}m\033[0m '
+            f'(L1 XTE=\033[1;32m{self.cross_track_error:.2f}m\033[0m) | '
+            f'風場補償: ({self.wind_acc_x:+.2f}, {self.wind_acc_y:+.2f}) m/s²'
+        )
+
         # 若有實體電池或 USB 供電狀態資料，顯示即時電量儀表
         if self.has_battery:
             if self.battery_present:
-                bat_pct = max(0.0, min(100.0, self.battery_percentage * 100.0 if self.battery_percentage <= 1.0 else self.battery_percentage))
+                raw_pct = (
+                    self.battery_percentage * 100.0
+                    if self.battery_percentage <= 1.0
+                    else self.battery_percentage
+                )
+                bat_pct = max(0.0, min(100.0, raw_pct))
                 bat_bar = self.progress_bar(bat_pct, max_val=100.0, length=16)
-                bat_color = "\033[1;32m" if bat_pct > 25.0 else "\033[1;31m"
-                output.append(f" 🔋 實體電池: {bat_color}{self.battery_voltage:5.2f} V\033[0m ({self.battery_current:4.1f} A) {bat_bar}  |  模式: \033[1;35m{self.flight_mode_str}\033[0m")
+                bat_color = '\033[1;32m' if bat_pct > 25.0 else '\033[1;31m'
+                output.append(
+                    f' 🔋 實體電池: {bat_color}{self.battery_voltage:5.2f} V\033[0m '
+                    f'({self.battery_current:4.1f} A) {bat_bar}  |  '
+                    f'模式: \033[1;35m{self.flight_mode_str}\033[0m'
+                )
             else:
-                output.append(f" 🔋 供電狀態: \033[1;33mUSB Type-C 供電 / 未接動力電池 (NO_BAT)\033[0m  |  模式: \033[1;35m{self.flight_mode_str}\033[0m")
+                output.append(
+                    ' 🔋 供電狀態: \033[1;33mUSB Type-C 供電 / 未接動力電池 (NO_BAT)\033[0m'
+                    f'  |  模式: \033[1;35m{self.flight_mode_str}\033[0m'
+                )
 
-        output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
+        output.append(sub_sep)
 
         # 1. 空間位置與高度狀態
-        output.append("\033[1;33m[1. 空間位置與垂直定高 (Position & Altitude)]\033[0m")
+        output.append('\033[1;33m[1. 空間位置與垂直定高 (Position & Altitude)]\033[0m')
         alt_bar = self.progress_bar(self.z, max_val=3.0, length=20)
-        output.append(f"  高度 (Z)   : \033[1;32m{self.z:6.3f} m\033[0m / 目標 {self.target_z:4.1f} m  {alt_bar}")
-        output.append(f"  垂直爬升率 : \033[1;37m{self.vz:+6.3f} m/s\033[0m   |  高度誤差 : \033[1;35m{self.target_z - self.z:+6.3f} m\033[0m")
+        output.append(
+            f'  高度 (Z)   : \033[1;32m{self.z:6.3f} m\033[0m / '
+            f'目標 {self.target_z:4.1f} m  {alt_bar}'
+        )
+        output.append(
+            f'  垂直爬升率 : \033[1;37m{self.vz:+6.3f} m/s\033[0m   |  '
+            f'高度誤差 : \033[1;35m{self.target_z - self.z:+6.3f} m\033[0m'
+        )
         horiz_speed = math.sqrt(self.vx**2 + self.vy**2)
-        output.append(f"  平面位置   : X={self.x:+6.3f} m, Y={self.y:+6.3f} m  |  地速: {horiz_speed:5.2f} m/s")
-        output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
+        output.append(
+            f'  平面位置   : X={self.x:+6.3f} m, Y={self.y:+6.3f} m  |  '
+            f'地速: {horiz_speed:5.2f} m/s'
+        )
+        output.append(sub_sep)
 
         # 2. 空間環境感測與邊界約束 (Spatial Geofence Sensors)
         df, db, dl, dr, dt, dbot = self.spatial_distances
-        output.append("\033[1;33m[2. 🛡️ 軟體空間感知與虛擬安全邊界雷達 (Virtual Spatial Sensors)]\033[0m")
-        output.append(f"  空間範圍限制 : X∈[-4.0, +4.0]m, Y∈[-4.0, +4.0]m, Z∈[0.35, 6.0]m")
-        output.append(f"  前向: \033[1;36m{df:4.2f} m\033[0m | 後向: \033[1;36m{db:4.2f} m\033[0m | 左側: \033[1;36m{dl:4.2f} m\033[0m | 右側: \033[1;36m{dr:4.2f} m\033[0m")
-        output.append(f"  頂部: \033[1;36m{dt:4.2f} m\033[0m | 底部: \033[1;36m{dbot:4.2f} m\033[0m")
-        output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
+        output.append('\033[1;33m[2. 🛡️ 軟體空間感知與虛擬安全邊界雷達 (Virtual Spatial Sensors)]\033[0m')
+        output.append('  空間範圍限制 : X∈[-4.0, +4.0]m, Y∈[-4.0, +4.0]m, Z∈[0.35, 6.0]m')
+        output.append(
+            f'  前向: \033[1;36m{df:4.2f} m\033[0m | 後向: \033[1;36m{db:4.2f} m\033[0m | '
+            f'左側: \033[1;36m{dl:4.2f} m\033[0m | 右側: \033[1;36m{dr:4.2f} m\033[0m'
+        )
+        output.append(
+            f'  頂部: \033[1;36m{dt:4.2f} m\033[0m | 底部: \033[1;36m{dbot:4.2f} m\033[0m'
+        )
+        output.append(sub_sep)
 
         # 3. 姿態與角速度 (Attitude & Angular Rates)
-        att_source = "Odom/EKF" if self.has_odom else ("MAVLink/IMU" if (self.has_ardupilot_attitude or self.has_imu) else "Wait")
-        output.append(f"\033[1;33m[3. 機體姿態儀 (Attitude Indicator - RPY | 來源: {att_source})]\033[0m")
-        output.append(f"  滾轉 (Roll)  : \033[1;36m{self.roll:+6.2f}°\033[0m (目標: {self.target_roll:+4.1f}°)  |  角速度: {self.roll_rate:+6.1f}°/s")
-        output.append(f"  俯仰 (Pitch) : \033[1;36m{self.pitch:+6.2f}°\033[0m (目標: {self.target_pitch:+4.1f}°)  |  角速度: {self.pitch_rate:+6.1f}°/s")
-        output.append(f"  航向 (Yaw)   : \033[1;36m{self.yaw:+6.2f}°\033[0m (偏航率: {self.yaw_rate:+5.1f}°/s)")
+        if self.has_odom:
+            att_source = 'Odom/EKF'
+        elif self.has_ardupilot_attitude or self.has_imu:
+            att_source = 'MAVLink/IMU'
+        else:
+            att_source = 'Wait'
+        output.append(
+            f'\033[1;33m[3. 機體姿態儀 (Attitude Indicator - RPY | 來源: {att_source})]\033[0m'
+        )
+        output.append(
+            f'  滾轉 (Roll)  : \033[1;36m{self.roll:+6.2f}°\033[0m '
+            f'(目標: {self.target_roll:+4.1f}°)  |  角速度: {self.roll_rate:+6.1f}°/s'
+        )
+        output.append(
+            f'  俯仰 (Pitch) : \033[1;36m{self.pitch:+6.2f}°\033[0m '
+            f'(目標: {self.target_pitch:+4.1f}°)  |  角速度: {self.pitch_rate:+6.1f}°/s'
+        )
+        output.append(
+            f'  航向 (Yaw)   : \033[1;36m{self.yaw:+6.2f}°\033[0m '
+            f'(偏航率: {self.yaw_rate:+5.1f}°/s)'
+        )
         if self.has_imu:
-            output.append(f"  🧭 板載 BMI270 IMU 實時讀數 (50Hz):")
-            output.append(f"     線加速度 (m/s²): Ax=\033[1;32m{self.imu_ax:+6.2f}\033[0m, Ay=\033[1;32m{self.imu_ay:+6.2f}\033[0m, Az=\033[1;32m{self.imu_az:+6.2f}\033[0m (靜止重力基準 ≈ +9.81)")
-            output.append(f"     陀螺儀角速度 (°/s): Gx=\033[1;37m{self.imu_gx:+6.1f}\033[0m, Gy=\033[1;37m{self.imu_gy:+6.1f}\033[0m, Gz=\033[1;37m{self.imu_gz:+6.1f}\033[0m")
-        output.append("\033[0;34m------------------------------------------------------------------------\033[0m")
+            output.append('  🧭 板載 BMI270 IMU 實時讀數 (50Hz):')
+            output.append(
+                f'     線加速度 (m/s²): Ax=\033[1;32m{self.imu_ax:+6.2f}\033[0m, '
+                f'Ay=\033[1;32m{self.imu_ay:+6.2f}\033[0m, '
+                f'Az=\033[1;32m{self.imu_az:+6.2f}\033[0m (靜止重力基準 ≈ +9.81)'
+            )
+            output.append(
+                f'     陀螺儀角速度 (°/s): Gx=\033[1;37m{self.imu_gx:+6.1f}\033[0m, '
+                f'Gy=\033[1;37m{self.imu_gy:+6.1f}\033[0m, '
+                f'Gz=\033[1;37m{self.imu_gz:+6.1f}\033[0m'
+            )
+        output.append(sub_sep)
 
         # 4. 馬達推力、轉速與油門百分比 (Motor Telemetry)
         eff_motors, total_thrust = self.get_effective_motor_thrusts()
-        src_tag = "Direct Mixer" if self.has_motors else ("H7V1 PWM (µs)" if self.has_ardupilot_motors else "FCU/Cmd Est.")
-        output.append(f"\033[1;33m[4. 各軸馬達輸出與動力遙測 (Motor Dynamics - {src_tag})]\033[0m")
+        if self.has_motors:
+            src_tag = 'Direct Mixer'
+        elif self.has_ardupilot_motors:
+            src_tag = 'H7V1 PWM (µs)'
+        else:
+            src_tag = 'FCU/Cmd Est.'
+        output.append(f'\033[1;33m[4. 各軸馬達輸出與動力遙測 (Motor Dynamics - {src_tag})]\033[0m')
+        pwms = self.ardupilot_motor_pwms if self.has_ardupilot_motors else [None] * 4
         motor_names = [
-            ("M0 [前左 FL]", eff_motors[0], self.ardupilot_motor_pwms[0] if self.has_ardupilot_motors else None),
-            ("M1 [後左 RL]", eff_motors[1], self.ardupilot_motor_pwms[1] if self.has_ardupilot_motors else None),
-            ("M2 [後右 RR]", eff_motors[2], self.ardupilot_motor_pwms[2] if self.has_ardupilot_motors else None),
-            ("M3 [前右 FR]", eff_motors[3], self.ardupilot_motor_pwms[3] if self.has_ardupilot_motors else None),
+            ('M0 [前左 FL]', eff_motors[0], pwms[0]),
+            ('M1 [後左 RL]', eff_motors[1], pwms[1]),
+            ('M2 [後右 RR]', eff_motors[2], pwms[2]),
+            ('M3 [前右 FR]', eff_motors[3], pwms[3]),
         ]
 
-        for item in motor_names:
-            name, t, pwm = item[0], item[1], item[2]
+        for name, t, pwm in motor_names:
             rpm = self.calc_rpm(t)
-            bar = self.progress_bar(t, max_val=max(4.0, self.learned_hover_thrust * 0.5), length=16)
+            bar = self.progress_bar(
+                t, max_val=max(4.0, self.learned_hover_thrust * 0.5), length=16
+            )
             if pwm is not None:
                 pct = max(0.0, min(100.0, (pwm - 1000.0) / 10.0))
-                output.append(f"  {name} : \033[1;32m{t:5.2f} N\033[0m | \033[1;33m{int(round(pwm)):4d} µs ({pct:4.1f}%)\033[0m | \033[1;37m{rpm:5d} RPM\033[0m {bar}")
+                output.append(
+                    f'  {name} : \033[1;32m{t:5.2f} N\033[0m | '
+                    f'\033[1;33m{int(round(pwm)):4d} µs ({pct:4.1f}%)\033[0m | '
+                    f'\033[1;37m{rpm:5d} RPM\033[0m {bar}'
+                )
             else:
-                output.append(f"  {name} : \033[1;32m{t:5.2f} N\033[0m | \033[1;37m{rpm:5d} RPM\033[0m {bar}")
+                output.append(
+                    f'  {name} : \033[1;32m{t:5.2f} N\033[0m | '
+                    f'\033[1;37m{rpm:5d} RPM\033[0m {bar}'
+                )
 
-        twr = total_thrust / max(1.0, self.learned_hover_thrust) if (self.has_odom or self.has_ardupilot_motors) else 0.0
-        output.append(f"  總推力合計 : \033[1;32m{total_thrust:6.2f} N\033[0m (推重比 TWR: \033[1;33m{twr:4.2f}\033[0m / 線上學習懸停推力 {self.learned_hover_thrust:.2f} N)")
-        output.append("\033[1;36m========================================================================\033[0m")
-        output.append("\033[0;37m 按 Ctrl + C 即可退出儀表板監控\033[0m\n")
+        if self.has_odom or self.has_ardupilot_motors:
+            twr = total_thrust / max(1.0, self.learned_hover_thrust)
+        else:
+            twr = 0.0
+        output.append(
+            f'  總推力合計 : \033[1;32m{total_thrust:6.2f} N\033[0m '
+            f'(推重比 TWR: \033[1;33m{twr:4.2f}\033[0m / '
+            f'線上學習懸停推力 {self.learned_hover_thrust:.2f} N)'
+        )
+        output.append(sep_line)
+        output.append('\033[0;37m 按 Ctrl + C 即可退出儀表板監控\033[0m\n')
 
-        sys.stdout.write("\n".join(output))
+        sys.stdout.write('\n'.join(output))
         sys.stdout.flush()
+
 
 def main(args=None):
     rclpy.init(args=args)
@@ -483,12 +579,12 @@ def main(args=None):
         rclpy.spin(dashboard)
     except KeyboardInterrupt:
         # 退出時清空螢幕重置樣式
-        sys.stdout.write("\033[0m\n儀表板監控已停止。\n")
+        sys.stdout.write('\033[0m\n儀表板監控已停止。\n')
         sys.stdout.flush()
     finally:
         dashboard.destroy_node()
         rclpy.shutdown()
 
+
 if __name__ == '__main__':
     main()
-
