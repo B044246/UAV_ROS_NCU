@@ -3,9 +3,9 @@
 > **專案名稱**：`UAV_ROS_NCU`（國立中央大學無人機自主飛控與空間感知專題）  
 > **當前分支**：`autodev/2026-11-22`  
 > **目標硬體**：台灣翔大模型 **SDMODEL H7V1 (`SDMODELH7V1`)** / 台灣方舟科技 **ArkLab HJ743**（STM32H743 @ 480MHz）與 Gazebo Harmonic 200Hz SITL 雙軌系統  
-> **更新日期**：2026-11-26  
+> **更新日期**：2026-11-28  
 
-歡迎查閱 `UAV_ROS_NCU` 專案技術文件庫！本目錄採現代 **Docs-as-Code** 體系分類，將專案中的 ROS 2 系統架構、飛控核心數學、實機接線、答辯問答與理論講堂結構化管理。所有文件皆受 Git 版本控制並與程式碼同步演進。
+歡迎查閱 `UAV_ROS_NCU` 專案技術文件庫！本目錄採現代 **Docs-as-Code** 體系分類，將專案中的 ROS 2 系統架構、飛控核心數學、實機接線、答辯問答、專題深度知識庫與理論講堂結構化管理。所有文件皆受 Git 版本控制並與程式碼同步演進。
 
 ---
 
@@ -14,9 +14,11 @@
 ```
 docs/
 ├── 00_index.md (本主索引文件)
+├── README.md                   ── 文檔庫精簡入口指標
 ├── 01_manuals/                 ── 實戰操作手冊與硬體接線
 ├── 02_meeting_and_qa/          ── 教授報告、組員答辯與考前速查
-├── 03_troubleshooting/         ── Docker/WSL2/GPU 故障排查
+├── 03_troubleshooting/         ── Docker/WSL2 系統故障排查
+├── 04_knowledge_base/          ── 專題核心知識庫（ROS 2 底層、飛控、導航、GPU 加速、教材地圖）
 ├── theory_masterclass/         ── 四軸無人機動力學與控制理論全書
 └── autodev_logs/               ── 每日自動研發與巡檢歷史日誌
 ```
@@ -61,7 +63,40 @@ docs/
 
 ---
 
-## 4. 📐 四軸無人機理論大師講堂 (`docs/theory_masterclass/`)
+## 4. 📚 專題核心知識庫與教材地圖 (`docs/04_knowledge_base/`)
+
+將長期開發與《Mastering ROS 2 (4th Ed)》研讀所沉澱的核心架構、演算法公式、環境 SOP 與學習地圖，依五大主題模組結構化歸檔（共 11 篇專題文檔）：
+
+### 4.1 模組一：ROS 2 通訊底層與系統架構 (`01_ros2_architecture/`)
+| 文件名稱 | 核心知識點 | 對應程式碼錨點 |
+| :--- | :--- | :--- |
+| 🧱 **[client_libraries_and_executors.md](./04_knowledge_base/01_ros2_architecture/client_libraries_and_executors.md)** | 純 C 核心 `rcl`、`rclcpp` vs `rclpy`（C++ 內環 + Python 外環權衡）、Executor 執行緒調度與零拷貝 IPC | `native_flight_controller.cpp`<br/>`mission_planner.py` |
+| ⚡ **[transport_protocols_tcp_udp.md](./04_knowledge_base/01_ros2_architecture/transport_protocols_tcp_udp.md)** | TCP vs UDP 本質對比、隊頭阻塞（HoL Blocking）相位延遲推導、Shared Memory (SHM) 本機零拷貝 | `sim.launch.py` (`/odom`) |
+| 🌐 **[rmw_and_dds_deep_dive.md](./04_knowledge_base/01_ros2_architecture/rmw_and_dds_deep_dive.md)** | RMW 抽象層（Fast-DDS / Cyclone-DDS / Zenoh 動態切換）、DDS 全域資料空間、SPDP/SEDP 與 `ROS_DOMAIN_ID` 連接埠公式 | `RMW_IMPLEMENTATION` / `ROS_DOMAIN_ID` |
+| 🎛️ **[qos_engineering_guide.md](./04_knowledge_base/01_ros2_architecture/qos_engineering_guide.md)** | Reliability / Durability / History / Deadline、`Depth=1` 防緩衝膨脹、QoS 相容性矩陣與 C++/Python 樣板 | `native_flight_controller.cpp`<br/>`mission_planner.py` |
+
+### 4.2 模組二：飛控演算法與控制理論 (`02_flight_control/`)
+| 文件名稱 | 核心知識點 | 對應程式碼錨點 |
+| :--- | :--- | :--- |
+| 🧭 **[attitude_control_and_pd.md](./04_knowledge_base/02_flight_control/attitude_control_and_pd.md)** | 四元數轉尤拉角奇異點防護、100Hz 內環 PD 控制律與 0.70kg 阻尼增益矩陣 | `native_flight_controller.cpp#L65-L144` |
+| 🎚️ **[filtering_and_motor_mixer.md](./04_knowledge_base/02_flight_control/filtering_and_motor_mixer.md)** | PT1 一階低通濾波離散化、Quad-X 混控矩陣與 Roll/Pitch 優先動態解飽和演算法 | `native_flight_controller.cpp#L169-L248` |
+| 🌍 **[world_frame_decoupling.md](./04_knowledge_base/02_flight_control/world_frame_decoupling.md)** | 雙向 $R_z(\psi)$ 旋轉解耦、中環 D-on-M 速度 PID + 10Hz PT1 + 條件抗飽和與傾角推力餘弦補償 | `mission_planner.py#L634-L664, L1003-L1135` |
+
+### 4.3 模組三：任務規劃與自主導航 (`03_mission_navigation/`)
+| 文件名稱 | 核心知識點 | 對應程式碼錨點 |
+| :--- | :--- | :--- |
+| 🔄 **[flight_state_machine.md](./04_knowledge_base/03_mission_navigation/flight_state_machine.md)** | 8 態有限狀態機（STANDBY..EMERGENCY）轉換圖、無擾動風場積分轉移與平滑斜坡起飛 / 地面防翻車 | `mission_planner.py#L13-L23, L429-L502` |
+| 🛰️ **[guidance_and_failsafe.md](./04_knowledge_base/03_mission_navigation/guidance_and_failsafe.md)** | L1 / Carrot-Chasing 非線性航段追蹤、6 方位 3D 柔性地理圍籬與里程計/EKF3 雙重看門狗 | `mission_planner.py#L286-L346, L715-L791` |
+
+### 4.4 模組四 & 五：模擬環境加速與教材進度 (`04_simulation_and_env/` & `05_curriculum_roadmap/`)
+| 文件名稱 | 核心知識點 | 對應錨點 |
+| :--- | :--- | :--- |
+| 🖥️ **[wsl2_gpu_acceleration_guide.md](./04_knowledge_base/04_simulation_and_env/wsl2_gpu_acceleration_guide.md)** | ASUS TUF 雙顯卡（Intel + RTX 4050）D3D12 直通、VcXsrv、`glxinfo` 驗證與 Gazebo 多重 `/clock` 排除 SOP | `.devcontainer/devcontainer.json`<br/>`Dockerfile` |
+| 🗺️ **[mastering_ros2_roadmap.md](./04_knowledge_base/05_curriculum_roadmap/mastering_ros2_roadmap.md)** | 《Mastering ROS 2 (4th Ed)》全書 16 章與本專案實作對齊總表與三階段學習路線 | 全專案 `src/` 套件 |
+
+---
+
+## 5. 📐 四軸無人機理論大師講堂 (`docs/theory_masterclass/`)
 
 深入剖析現代四軸無人機必備之應用數學、剛體物理與控制理論：
 
@@ -73,7 +108,7 @@ docs/
 
 ---
 
-## 5. 🗺️ 全系統知識地圖與文檔/代碼精確對照表 (Master Knowledge Map)
+## 6. 🗺️ 全系統知識地圖與文檔/代碼精確對照表 (Master Knowledge Map)
 
 針對專案使用者與研發者最關切的**「底層飛控全套邏輯、結構與數學原理」**，本表建立了理論手冊、演算法公式、專案原始碼行號與自動化驗證腳本的四維精確對照，所有文件皆已於本專案完備收錄：
 
@@ -101,9 +136,9 @@ docs/
 
 ---
 
-## 6. 📜 每日自動研發歷史日誌 (`docs/autodev_logs/`)
+## 7. 📜 每日自動研發歷史日誌 (`docs/autodev_logs/`)
 
-記錄專案自動巡檢、代碼健康度檢查與歷次開發里程碑日誌（2026-10-23 至 2026-11-04）。
+記錄專案自動巡檢、代碼健康度檢查與歷次開發里程碑日誌（2026-10-23 至 2026-11-28）。
 - 詳見：**[docs/autodev_logs/](./autodev_logs/)**
 
 ---

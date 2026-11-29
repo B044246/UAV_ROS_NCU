@@ -78,7 +78,9 @@ wsl --status
 
 ---
 
-## 🔗 四、 ROS 2 執行期環境與通訊排錯交叉索引
+## 🔗 四、 GPU 渲染加速與 ROS 2 執行期排錯交叉索引
+
+- **ASUS TUF 雙顯卡（Intel + NVIDIA RTX 4050）D3D12 硬體加速、`glxinfo` 驗證與 Gazebo 多重 `/clock` 黑畫面排除 SOP** $\rightarrow$ **[`wsl2_gpu_acceleration_guide.md`](../04_knowledge_base/04_simulation_and_env/wsl2_gpu_acceleration_guide.md)**
 
 若 Docker 與 X11 視窗皆已正常啟動，但遇到以下 ROS 2 執行期問題，請直接參閱 **[`ros2_foundations_and_project_architecture.md`](../01_manuals/ros2_foundations_and_project_architecture.md)** 對應章節：
 

@@ -38,7 +38,8 @@ docs/
 │   ├── inventor_cad_inspection_guide.md         ── 180mm 試驗機 CAD 檢驗手冊
 │   └── alan_x150_cad_guide.md                   ── ALAN X150 拓寬機架 CAD 工程手冊
 ├── 02_meeting_and_qa/                           ── 教授報告、組員答辯、控制直覺與考前速查
-├── 03_troubleshooting/                          ── Docker / WSL2 / GPU GUI 故障排查
+├── 03_troubleshooting/                          ── Docker / WSL2 系統故障排查
+├── 04_knowledge_base/                           ── 專題核心知識庫（Client Libs/TCP-UDP/RMW/DDS/QoS、飛控、導航、GPU 加速、16 章教材地圖）
 ├── theory_masterclass/                          ── 旋轉矩陣/四元數/動力學/PID/EKF 數學講堂
 └── autodev_logs/                                ── 每日自動巡檢歷史日誌
 ```
@@ -387,6 +388,8 @@ ROS 2 底層不使用 ROS 1 的 `roscore` 中央伺服器，而是透過 **DDS�
   1. `ros2 topic list` **看得到**該 Topic；
   2. 但直接跑 `ros2 topic echo /scan` 或自己寫的 `create_subscription(..., 10)` 會**完全印不出半行資料**！
   - **解法**：使用 `ros2 topic info /scan -v` 檢查兩端 QoS，並於訂閱時指定 `rclpy.qos.qos_profile_sensor_data`（或 CLI 加上 `--qos-profile sensor_data --qos-reliability best_effort`）。
+
+> 💡 **底層通訊深度進階閱讀**：想進一步了解純 C `rcl`、TCP 隊頭阻塞推導、RMW 切換（Fast-DDS / Cyclone-DDS / Zenoh）、RTPS SPDP/SEDP 探索與 `Depth=1` 防緩衝膨脹，請見 **[`docs/04_knowledge_base/01_ros2_architecture/`](../04_knowledge_base/01_ros2_architecture/client_libraries_and_executors.md)** 四篇專題文檔。
 
 ---
 
