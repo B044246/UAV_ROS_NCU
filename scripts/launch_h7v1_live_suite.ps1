@@ -58,11 +58,12 @@ if ($Rviz) { $envParts += "TWIN_RVIZ=true" }
 if ($SynthSensor -in @("vio", "both")) { $envParts += "TWIN_SYNTH_VIO=true TWIN_SIM_RNG=true" }
 if ($SynthSensor -in @("gps", "both")) { $envParts += "TWIN_SIM_GPS=true TWIN_SIM_RNG=true" }
 $tiltEnv = if ($envParts.Count -gt 0) { ($envParts -join " ") + " " } else { "" }
+$hudEnv = if ($RcOverride) { "TWIN_RC_OVERRIDE=true " } else { "" }
 Start-Process -FilePath $PythonExe -ArgumentList "`"$BridgeScript`" --port $h7v1Port --baud 115200" -WorkingDirectory $RepoRoot
 Start-Sleep -Milliseconds 700
 Start-Process -FilePath "wsl.exe" -ArgumentList "-d Ubuntu-24.04 -- bash -c `"${tiltEnv}bash /mnt/d/uav_ros_ncu/scripts/run_h7v1_twin_wsl.sh`"" -WorkingDirectory $RepoRoot
 Start-Sleep -Milliseconds 700
-Start-Process -FilePath "wsl.exe" -ArgumentList "-d Ubuntu-24.04 -- bash /mnt/d/uav_ros_ncu/scripts/run_telemetry_hud_wsl.sh" -WorkingDirectory $RepoRoot
+Start-Process -FilePath "wsl.exe" -ArgumentList "-d Ubuntu-24.04 -- bash -c `"${hudEnv}bash /mnt/d/uav_ros_ncu/scripts/run_telemetry_hud_wsl.sh`"" -WorkingDirectory $RepoRoot
 Write-Host "✅ 已開啟 H7V1 Bridge、Gazebo 3D 數位孿生與 ROS 2 Telemetry HUD 視窗" -ForegroundColor Green
 
 # 5. 啟動 Windows Mission Planner 地面站

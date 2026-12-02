@@ -95,23 +95,35 @@
    ```
 5. 回到 Windows Mission Planner，右上角改選 **`UDP`**，點選 **[Connect]**，通訊埠輸入 **`14550`** 即可同時雙向連線！
 
-### 步驟 2.4：單板進階模擬、虛擬 RC 混控與合成定位體檢（僅插 H7V1 適用）
-當手邊只有 H7V1 裸板（無電調/馬達/電池/遙控接收機/GPS）且維持官方原版 **`ArduCopter V4.7.1`** 韌體時，可啟用以下單板模擬與自動化體檢功能：
+### 步驟 2.4：單板進階模擬、一鍵虛擬 RC 遙控與合成定位體檢（僅插 H7V1 適用）
+當手邊只有 H7V1 裸板（無電調/馬達/電池/遙控接收機/GPS）且維持官方原版 **`ArduCopter V4.7.1`** 韌體時，可依循「**原理 $\rightarrow$ 應用 $\rightarrow$ 操作**」啟用以下單板模擬與自動化體檢功能：
 
-1. **自動化單板進階體檢套件 (`test_h7v1_bench_suite.py`)**：
-   確認 Mission Planner 已中斷連線並釋放 `COM3` 後，於 Windows 執行：
-   ```powershell
-   python scripts\test_h7v1_bench_suite.py --port COM3 --baud 115200 --synth-mode both
-   ```
-   依序驗證：**BMI270 / BMP280 50Hz 取樣率與靜止噪聲 RMS**、**無槳解鎖發送 `RC_CHANNELS_OVERRIDE` 實測 `FRAME_TYPE=12` (BetaFlight-X) M1~M4 混控極性**、**板載 128MB DataFlash `LOG_ENTRY` 日誌介面**，以及 **`VISION_POSITION_ESTIMATE` / `GPS_INPUT` / `DISTANCE_SENSOR` 合成定位注入**。
-2. **一鍵雙棲虛擬試飛 + PWM 升力模擬 + RViz2 視覺化**：
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\launch_h7v1_live_suite.ps1 -PwmLiftSim -RcOverride -SynthSensor both -Rviz
-   ```
-   - `-RcOverride`：允許 `ardupilot_mavlink_bridge` 透過 `/ardupilot/rc_override` 或鍵盤遙控 (`teleop_keyboard.py`、`control_mode:=rc_override`) 發送虛擬 8 通道 `RC_CHANNELS_OVERRIDE` 驅動 H7V1 真實解鎖與混控。
-   - `-PwmLiftSim`：`gazebo_h7v1_twin` 依 `/ardupilot/motor_outputs` (M1~M4 實機 PWM) 與 `/ardupilot/armed_state` 積分推力升空高度與水平投影位移（不再只停在原地旋轉）。
-   - `-SynthSensor vio|gps|both`：將數位孿生虛擬位姿同步轉發為室內 VIO（`/vision_odom` $\rightarrow$ `VISION_POSITION_ESTIMATE` + `DISTANCE_SENSOR`）或室外 GPS（`/sim_sensor/gps_fix` $\rightarrow$ `GPS_INPUT`）注入 H7V1 EKF3。
-   - `-Rviz`：同時啟動 `robot_state_publisher` 與 RViz2（[`h7v1_twin.rviz`](file:///D:/uav_ros_ncu/src/drone_description/rviz/h7v1_twin.rviz)）即時檢視 `/tf` (`odom -> base_link`)、IMU 箭頭與軌跡。
+#### A. 15 秒自動化單板健康體檢 (`test_h7v1_bench_suite.py`)
+* **運作原理**：透過 MAVLink 2 對板載 `BMI270` IMU、`BMP280` 氣壓計與 128MB `DataFlash` 進行高速取樣，並短暫發送虛擬遙控通道 `RC_CHANNELS_OVERRIDE` 解鎖 `STABILIZE` 模式，在無馬達情況下直接讀取 `SERVO_OUTPUT_RAW` 驗證 `FRAME_TYPE=12` (BetaFlight-X) 四軸混控差速方向，最後自動釋放通道並強制 `DISARMED`。
+* **工程應用**：焊接電調與裝槳前，100% 確認飛控感測器噪聲正常且 Roll / Pitch / Yaw 四軸混控極性無反接風險（避免首飛翻機）。
+* **操作指令**（確認 Mission Planner 已按 `Disconnect` 釋放 `COM3`）：
+  ```powershell
+  python scripts\test_h7v1_bench_suite.py --port COM3 --baud 115200 --synth-mode both
+  ```
+
+#### B. 一鍵雙棲虛擬試飛 ＋ 內建虛擬 RC 搖桿 HUD ＋ PWM 升空 ＋ RViz2
+* **運作原理**：
+  1. `h7v1_com_udp_bridge.py` 將獨佔之 Windows `COM3` 雙向分流至 WSL2 `/dev/ttyACM0` 與地面站 `UDP 127.0.0.1:14550`。
+  2. 開啟 `-RcOverride` 時，HUD 視窗自動切換為**虛擬 RC 搖桿模式 (`teleop_keyboard --ros-args -p rc_stick_mode:=true`)**，免敲任何 `ros2 topic pub` 指令即可單鍵送出 `1000~1900 µs` 搖桿訊號。
+  3. 開啟 `-PwmLiftSim` 時，`gazebo_h7v1_twin.py` 讀取 H7V1 真實解算之 `M1~M4` PWM 換算總推力，當推力大於 `0.244 kg` 重力時同步驅動 **Gazebo 3D 模型**與 **RViz2 `/tf` (`odom -> base_link`)** 垂直升空，並隨手持板子的傾角投影水平飛移。
+  4. 開啟 `-SynthSensor vio|gps|both` 時，自動將虛擬位姿包裝為室內 `VISION_POSITION_ESTIMATE` + `DISTANCE_SENSOR` 或室外 `GPS_INPUT` 回灌給 H7V1 的 EKF3。
+* **操作步驟**：
+  1. 於 PowerShell 執行一鍵啟動指令：
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File scripts\launch_h7v1_live_suite.ps1 -PwmLiftSim -RcOverride -SynthSensor both -Rviz
+     ```
+  2. 在 **Mission Planner** 右上角選 **`UDP`** $\rightarrow$ 點選 **`Connect`** $\rightarrow$ 輸入 **`14550`**。
+  3. 點選彈出的 **WSL2 虛擬 RC 遙控器 HUD 視窗**，直接按鍵盤（免按 Enter）：
+     - 按 **`1`**：切換飛控為 `STABILIZE` 模式（`2` 為 `ALT_HOLD`、`3` 為 `LOITER`）。
+     - 按 **`K`**：自動送出怠速 `Thr=1000 µs` 並安全解鎖 **`ARMED`**（再按一次 `K` 立即釋放通道並強制上鎖 **`DISARMED`**；按 `Ctrl+C` 關閉視窗亦會自動上鎖保護）。
+     - 連按 **`R`**（或 **`F`**）：每次加減油門 `±50 µs`；當 `Ch3` 推升至約 `1350~1500 µs` 時，即可看到 M1～M4 PWM 長條圖上升，且 Gazebo 與 RViz2 機身同步離地升空！
+     - 按 **`W/S/A/D`** 與 **`Q/E`**：微調俯仰 / 滾轉 / 偏航搖桿 `±50 µs`，即時觀察 H7V1 BetaFlight-X 四軸馬達差速混控反應；手拿實體 H7V1 微微前傾或側傾，3D 機身即順著推力方向水平飛移。
+     - 按 **`Space`**：姿態搖桿立即回中 (`1500 µs`)；按 **`Z`**（或 `0`）：油門立即歸零回怠速 (`1000 µs`)。
 
 ---
 

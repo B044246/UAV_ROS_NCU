@@ -37,6 +37,7 @@ def test_ast():
         'src/ardupilot_drone_core/scripts/gazebo_h7v1_twin.py',
         'src/ardupilot_drone_core/scripts/sim_mavlink_gcs_bridge.py',
         'src/drone_mission_planner/drone_mission_planner/telemetry_dashboard.py',
+        'src/drone_mission_planner/drone_mission_planner/teleop_keyboard.py',
         'src/drone_description/launch/hardware_h7v1.launch.py',
         'src/drone_description/launch/sim.launch.py',
         'scripts/h7v1_com_udp_bridge.py',
@@ -350,6 +351,8 @@ def test_gazebo_twin_and_windows_utf8():
             self.home_alt_m = 140.0
             self._synth_tick = 0
             self.vision_odom_pub = MagicMock()
+            self.twin_odom_pub = MagicMock()
+            self.tf_pub = MagicMock()
             self.synth_gps_pub = MagicMock()
             self.synth_rng_pub = MagicMock()
             self.get_clock = lambda: MagicMock()
@@ -378,6 +381,11 @@ def test_gazebo_twin_and_windows_utf8():
     assert t.pz > 0.62 and t.virt_vz > 0.0, f"PWM lift did not rise: pz={t.pz}, vz={t.virt_vz}"
     t._publish_synthetic_sensors()
     assert t.vision_odom_pub.publish.called and t.synth_gps_pub.publish.called and t.synth_rng_pub.publish.called
+    assert t.twin_odom_pub.publish.called and t.tf_pub.publish.called
+    with open('src/drone_mission_planner/drone_mission_planner/teleop_keyboard.py', 'r', encoding='utf-8') as f:
+        teleop_src = f.read()
+    assert "self.declare_parameter('rc_stick_mode', False)" in teleop_src, "Missing rc_stick_mode in teleop_keyboard.py"
+    assert "'/ardupilot/rc_override'" in teleop_src, "Missing /ardupilot/rc_override publisher in teleop_keyboard.py"
 
     # 5. RC_CHANNELS_OVERRIDE & EKF bitmask helpers + RViz2 config + launch args
     import ardupilot_mavlink_bridge as bridge_mod
