@@ -79,7 +79,7 @@ def _create_gazebo_twin_nodes(context, *args, **kwargs):
         ))
 
     if not launch_twin:
-        if publish_synth_vio or publish_synth_gps or publish_synth_rangefinder:
+        if pwm_lift_sim or tilt_translate or publish_synth_vio or publish_synth_gps or publish_synth_rangefinder:
             nodes.append(Node(
                 package='ardupilot_drone_core',
                 executable='gazebo_h7v1_twin.py',

@@ -16,12 +16,13 @@ import threading
 import time
 import rclpy
 from rclpy.node import Node
-from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import PoseStamped, TransformStamped
 from nav_msgs.msg import Odometry
 from ros_gz_interfaces.msg import Entity
 from ros_gz_interfaces.srv import SetEntityPose
 from sensor_msgs.msg import NavSatFix
 from std_msgs.msg import Bool, Float64, Float64MultiArray
+from tf2_msgs.msg import TFMessage
 
 
 class GazeboH7V1Twin(Node):
@@ -118,6 +119,8 @@ class GazeboH7V1Twin(Node):
         )
 
         self.vision_odom_pub = self.create_publisher(Odometry, '/vision_odom', 10)
+        self.twin_odom_pub = self.create_publisher(Odometry, '/ardupilot/twin_odom', 10)
+        self.tf_pub = self.create_publisher(TFMessage, '/tf', 10)
         self.synth_gps_pub = self.create_publisher(NavSatFix, '/sim_sensor/gps_fix', 10)
         self.synth_rng_pub = self.create_publisher(Float64, '/sim_sensor/rangefinder', 10)
 
@@ -242,6 +245,38 @@ class GazeboH7V1Twin(Node):
         now_msg = self.get_clock().now().to_msg()
         z_rel = max(0.0, self.pz - self.base_altitude)
 
+        if getattr(self, 'pwm_lift_sim', False) or getattr(self, 'tilt_translate', False):
+            twin_odom = Odometry()
+            twin_odom.header.stamp = now_msg
+            twin_odom.header.frame_id = 'odom'
+            twin_odom.child_frame_id = 'base_link'
+            twin_odom.pose.pose.position.x = float(self.px)
+            twin_odom.pose.pose.position.y = float(self.py)
+            twin_odom.pose.pose.position.z = float(z_rel)
+            twin_odom.pose.pose.orientation.x = float(self.qx)
+            twin_odom.pose.pose.orientation.y = float(self.qy)
+            twin_odom.pose.pose.orientation.z = float(self.qz)
+            twin_odom.pose.pose.orientation.w = float(self.qw)
+            twin_odom.twist.twist.linear.x = float(self.virt_vx)
+            twin_odom.twist.twist.linear.y = float(self.virt_vy)
+            twin_odom.twist.twist.linear.z = float(self.virt_vz)
+            if hasattr(self, 'twin_odom_pub'):
+                self.twin_odom_pub.publish(twin_odom)
+
+            tf_msg = TransformStamped()
+            tf_msg.header.stamp = now_msg
+            tf_msg.header.frame_id = 'odom'
+            tf_msg.child_frame_id = 'base_link'
+            tf_msg.transform.translation.x = float(self.px)
+            tf_msg.transform.translation.y = float(self.py)
+            tf_msg.transform.translation.z = float(self.pz)
+            tf_msg.transform.rotation.x = float(self.qx)
+            tf_msg.transform.rotation.y = float(self.qy)
+            tf_msg.transform.rotation.z = float(self.qz)
+            tf_msg.transform.rotation.w = float(self.qw)
+            if hasattr(self, 'tf_pub'):
+                self.tf_pub.publish(TFMessage(transforms=[tf_msg]))
+
         if self.publish_synth_vio:
             odom = Odometry()
             odom.header.stamp = now_msg
@@ -294,14 +329,6 @@ class GazeboH7V1Twin(Node):
     def sync_step(self):
         if not self.has_pose:
             return
-        self._publish_synthetic_sensors()
-        if self.in_flight:
-            return
-        if not self.client.service_is_ready():
-            if not self._waiting_srv_logged:
-                self.get_logger().info(f'⏳ 等待 Gazebo Pose 服務就緒 ({self.service_name})...')
-                self._waiting_srv_logged = True
-            return
 
         now = time.monotonic()
         dt = (now - self.last_step_time) if self.last_step_time is not None else (1.0 / self.update_rate_hz)
@@ -320,11 +347,24 @@ class GazeboH7V1Twin(Node):
             cos_y, sin_y = math.cos(yaw), math.sin(yaw)
             vx_world = vx_body * cos_y - vy_body * sin_y
             vy_world = vx_body * sin_y + vy_body * cos_y
+            self.virt_vx, self.virt_vy, self.virt_vz = vx_world, vy_world, 0.0
 
             self.virt_x = max(-self.max_xy_m, min(self.max_xy_m, self.virt_x + vx_world * dt))
             self.virt_y = max(-self.max_xy_m, min(self.max_xy_m, self.virt_y + vy_world * dt))
             self.px = self.virt_x
             self.py = self.virt_y
+
+        self._publish_synthetic_sensors()
+
+        if self.headless and not self.client.service_is_ready():
+            return
+        if self.in_flight:
+            return
+        if not self.client.service_is_ready():
+            if not self._waiting_srv_logged:
+                self.get_logger().info(f'⏳ 等待 Gazebo Pose 服務就緒 ({self.service_name})...')
+                self._waiting_srv_logged = True
+            return
 
         req = SetEntityPose.Request()
         req.entity = Entity(name=self.model_name, type=Entity.MODEL)

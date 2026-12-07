@@ -10,7 +10,7 @@ from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.node import Node
-from std_msgs.msg import Bool, Float64, Float64MultiArray, String
+from std_msgs.msg import Bool, Float64, Float64MultiArray, Int32MultiArray, String
 
 
 class DroneTeleopHUD(Node):
@@ -20,20 +20,30 @@ class DroneTeleopHUD(Node):
 
         self.declare_parameter('board_name', '翔大 H7V1 (SDMODELH7V1)')
         self.declare_parameter('nominal_hover_thrust', 2.16)
+        self.declare_parameter('rc_stick_mode', False)
         self.board_name = str(self.get_parameter('board_name').value).strip()
         self.learned_hover_thrust = float(self.get_parameter('nominal_hover_thrust').value)
+        self.rc_stick_mode = bool(self.get_parameter('rc_stick_mode').value)
 
-        # 1. 發布鍵盤遙控指令給導航規劃大腦與緊急斷電/解鎖通道
+        # 1. 發布鍵盤遙控指令給導航規劃大腦與緊急斷電/解鎖/虛擬 RC 通道
         self.cmd_pub = self.create_publisher(Twist, '/teleop_cmd', 10)
         self.arm_pub = self.create_publisher(Bool, '/ardupilot/cmd_arm', 10)
+        self.rc_pub = self.create_publisher(Int32MultiArray, '/ardupilot/rc_override', 10)
+        self.mode_pub = self.create_publisher(String, '/ardupilot/cmd_mode', 10)
 
-        # 2. 訂閱真實里程計 (高度、速度、四元數姿態)
+        # 2. 訂閱真實里程計與數位孿生虛擬里程計 (高度、速度、四元數姿態)
         self.odom_sub = self.create_subscription(
             Odometry, '/odom', self.odom_callback, 10)
+        self.twin_odom_sub = self.create_subscription(
+            Odometry, '/ardupilot/twin_odom', self.twin_odom_callback, 10)
 
-        # 3. 訂閱底層控制器輸出的 4 顆馬達推力
+        # 3. 訂閱底層控制器輸出的 4 顆馬達推力與實機 PWM
         self.motor_sub = self.create_subscription(
             Float64MultiArray, '/velocity_controller/commands', self.motor_callback, 10)
+        self.pwm_sub = self.create_subscription(
+            Float64MultiArray, '/ardupilot/motor_outputs', self.pwm_callback, 10)
+        self.fmode_sub = self.create_subscription(
+            String, '/flight_mode', self.fmode_callback, 10)
 
         # 4. 訂閱底層接收到的姿態指令與世界速度指令
         self.att_sub = self.create_subscription(
@@ -82,15 +92,25 @@ class DroneTeleopHUD(Node):
         self.rth_mode = False           # 一鍵返航模式旗標
         self.landing_mode = False       # 平滑垂直降落模式旗標
         self.fsm_state = 'STANDBY'      # 上層 8-態 FSM 狀態
-        self.is_armed = True            # 馬達安全解鎖狀態
+        self.is_armed = False if self.rc_stick_mode else True
+        self.fc_mode = 'STABILIZE'
+        self.rc_roll = 1500
+        self.rc_pitch = 1500
+        self.rc_thr = 1000
+        self.rc_yaw = 1500
+        self.rc_override_active = False
         self.ekf_healthy = True         # EKF3 健康度狀態
-        self.spool_state = 'THROTTLE_UNLIMITED'
+        self.spool_state = 'SHUT_DOWN' if self.rc_stick_mode else 'THROTTLE_UNLIMITED'
         self.wp_idx = 0
         self.dist_to_target = 0.0
         self.cross_track_error = 0.0
         self.home_x = 0.0               # 起飛原點 X
         self.home_y = 0.0               # 起飛原點 Y
-        self.last_key_action = '無 (定點懸停待命)'
+        self.last_key_action = (
+            '虛擬遙控待命：按 [1] 切 STABILIZE -> 按 [K] 解鎖 -> 按 [R/F] 加減油門'
+            if self.rc_stick_mode
+            else '無 (定點懸停待命)'
+        )
 
         # 空間感測器數據 [前, 後, 左, 右, 頂, 底]
         self.spatial_distances = [2.0, 2.0, 2.0, 2.0, 0.8, 2.0]
@@ -99,6 +119,9 @@ class DroneTeleopHUD(Node):
         # 底層反饋與馬達
         self.motor_thrusts = [0.0, 0.0, 0.0, 0.0]
         self.has_motors = False
+        self.motor_pwms = [1000.0, 1000.0, 1000.0, 1000.0]
+        self.has_pwms = False
+        self.has_twin_odom = False
         self.cmd_thrust = 0.0
         self.cmd_vz = 0.0
         self.has_cmd_vel = False
@@ -147,10 +170,10 @@ class DroneTeleopHUD(Node):
 
         self.has_odom = True
         self.odom_count += 1
-        self.x, self.y, self.z = pos.x, pos.y, pos.z
-
-        vel = msg.twist.twist.linear
-        self.vx, self.vy, self.vz = vel.x, vel.y, vel.z
+        if not self.has_twin_odom:
+            self.x, self.y, self.z = pos.x, pos.y, pos.z
+            vel = msg.twist.twist.linear
+            self.vx, self.vy, self.vz = vel.x, vel.y, vel.z
 
         ang = msg.twist.twist.angular
         self.roll_rate = math.degrees(ang.x)
@@ -172,6 +195,23 @@ class DroneTeleopHUD(Node):
         siny_cosp = 2.0 * (q.w * q.z + q.x * q.y)
         cosy_cosp = 1.0 - 2.0 * (q.y * q.y + q.z * q.z)
         self.yaw = math.degrees(math.atan2(siny_cosp, cosy_cosp))
+
+    def twin_odom_callback(self, msg: Odometry):
+        self.has_twin_odom = True
+        self.has_odom = True
+        pos = msg.pose.pose.position
+        vel = msg.twist.twist.linear
+        self.x, self.y, self.z = pos.x, pos.y, pos.z
+        self.vx, self.vy, self.vz = vel.x, vel.y, vel.z
+
+    def pwm_callback(self, msg: Float64MultiArray):
+        if len(msg.data) >= 4:
+            self.has_pwms = True
+            self.motor_pwms = [float(v) for v in msg.data[:4]]
+
+    def fmode_callback(self, msg: String):
+        if msg.data:
+            self.fc_mode = msg.data.strip()
 
     def motor_callback(self, msg: Float64MultiArray):
         if len(msg.data) >= 4:
@@ -275,12 +315,127 @@ class DroneTeleopHUD(Node):
                         keys.append('L')
                     elif b in [ord('k'), ord('K')]:
                         keys.append('K')
+                    elif b in [ord('z'), ord('Z'), ord('0')]:
+                        keys.append('Z')
+                    elif b == ord('1'):
+                        keys.append('1')
+                    elif b == ord('2'):
+                        keys.append('2')
+                    elif b == ord('3'):
+                        keys.append('3')
                     elif b in [ord(' '), ord('x'), ord('X')]:
                         keys.append('SPACE')
         return keys
 
+    def _handle_rc_stick_input(self, keys):
+        for key in keys:
+            if key == '1':
+                m = String()
+                m.data = 'STABILIZE'
+                self.mode_pub.publish(m)
+                self.last_key_action = '✈️ 切換飛控模式 -> STABILIZE (純手動自穩) [1]'
+            elif key == '2':
+                m = String()
+                m.data = 'ALT_HOLD'
+                self.mode_pub.publish(m)
+                self.last_key_action = '✈️ 切換飛控模式 -> ALT_HOLD (氣壓/測距定高) [2]'
+            elif key == '3':
+                m = String()
+                m.data = 'LOITER'
+                self.mode_pub.publish(m)
+                self.last_key_action = '✈️ 切換飛控模式 -> LOITER (VIO/GPS 定點懸停) [3]'
+            elif key == 'K':
+                target_arm = not self.is_armed
+                if target_arm:
+                    self.rc_roll = 1500
+                    self.rc_pitch = 1500
+                    self.rc_thr = 1000
+                    self.rc_yaw = 1500
+                    self.rc_override_active = True
+                    rc_idle = Int32MultiArray()
+                    rc_idle.data = [1500, 1500, 1000, 1500, 0, 0, 0, 0]
+                    self.rc_pub.publish(rc_idle)
+                    arm_msg = Bool()
+                    arm_msg.data = True
+                    self.arm_pub.publish(arm_msg)
+                    self.last_key_action = '⚡ 發送安全怠速 (Thr=1000µs) 並解鎖 H7V1 (ARM) [K]'
+                else:
+                    self.rc_roll = 1500
+                    self.rc_pitch = 1500
+                    self.rc_thr = 1000
+                    self.rc_yaw = 1500
+                    self.rc_override_active = False
+                    rc_rel = Int32MultiArray()
+                    rc_rel.data = [0, 0, 0, 0, 0, 0, 0, 0]
+                    self.rc_pub.publish(rc_rel)
+                    arm_msg = Bool()
+                    arm_msg.data = False
+                    self.arm_pub.publish(arm_msg)
+                    self.last_key_action = '🚨 已釋放 RC 通道並強制上鎖 H7V1 (DISARM) [K]'
+            elif key == 'R':
+                self.rc_thr = min(1900, self.rc_thr + 50)
+                self.rc_override_active = True
+                self.last_key_action = f'🔼 推高虛擬油門 Ch3 -> {self.rc_thr} µs [R]'
+            elif key == 'F':
+                self.rc_thr = max(1000, self.rc_thr - 50)
+                self.rc_override_active = True
+                self.last_key_action = f'🔽 降低虛擬油門 Ch3 -> {self.rc_thr} µs [F]'
+            elif key in ['W', 'UP']:
+                self.rc_pitch = max(1100, self.rc_pitch - 50)
+                self.rc_override_active = True
+                self.last_key_action = f'⬆️ 前推俯仰桿 Ch2 -> {self.rc_pitch} µs (機頭壓低/後槳加速) [W/↑]'
+            elif key in ['S', 'DOWN']:
+                self.rc_pitch = min(1900, self.rc_pitch + 50)
+                self.rc_override_active = True
+                self.last_key_action = f'⬇️ 後拉俯仰桿 Ch2 -> {self.rc_pitch} µs (機頭抬高/前槳加速) [S/↓]'
+            elif key in ['A', 'LEFT']:
+                self.rc_roll = max(1100, self.rc_roll - 50)
+                self.rc_override_active = True
+                self.last_key_action = f'⬅️ 左推滾轉桿 Ch1 -> {self.rc_roll} µs (右槳加速) [A/←]'
+            elif key in ['D', 'RIGHT']:
+                self.rc_roll = min(1900, self.rc_roll + 50)
+                self.rc_override_active = True
+                self.last_key_action = f'➡️ 右推滾轉桿 Ch1 -> {self.rc_roll} µs (左槳加速) [D/→]'
+            elif key == 'Q':
+                self.rc_yaw = max(1100, self.rc_yaw - 50)
+                self.rc_override_active = True
+                self.last_key_action = f'↺ 左打偏航桿 Ch4 -> {self.rc_yaw} µs [Q]'
+            elif key == 'E':
+                self.rc_yaw = min(1900, self.rc_yaw + 50)
+                self.rc_override_active = True
+                self.last_key_action = f'↻ 右打偏航桿 Ch4 -> {self.rc_yaw} µs [E]'
+            elif key == 'SPACE':
+                self.rc_roll = 1500
+                self.rc_pitch = 1500
+                self.rc_yaw = 1500
+                self.last_key_action = f'🛑 姿態搖桿回中 (1500µs)，保持當前油門 {self.rc_thr} µs [Space/X]'
+            elif key == 'Z':
+                self.rc_thr = 1000
+                self.rc_roll = 1500
+                self.rc_pitch = 1500
+                self.rc_yaw = 1500
+                self.last_key_action = '⏬ 油門切回怠速 1000 µs + 全搖桿回中 [Z/0]'
+            elif key == 'L':
+                m = String()
+                m.data = 'LAND'
+                self.mode_pub.publish(m)
+                self.last_key_action = '🛬 發送 ArduPilot 原生降落模式 (LAND) [L]'
+            elif key == 'H':
+                m = String()
+                m.data = 'RTL'
+                self.mode_pub.publish(m)
+                self.last_key_action = '🏠 發送 ArduPilot 原生返航模式 (RTL) [H]'
+
+        if self.rc_override_active:
+            rc_msg = Int32MultiArray()
+            rc_msg.data = [self.rc_roll, self.rc_pitch, self.rc_thr, self.rc_yaw, 0, 0, 0, 0]
+            self.rc_pub.publish(rc_msg)
+
     def handle_input(self):
         keys = self.read_keys()
+        if self.rc_stick_mode:
+            self._handle_rc_stick_input(keys)
+            return
         for key in keys:
             # 1. 前進/後退速度 (Vx)
             if key in ['W', 'UP']:
@@ -526,63 +681,111 @@ class DroneTeleopHUD(Node):
         output.append(sub_sep)
 
         # 4. 馬達推力、轉速與動力遙測 (Motor Dynamics)
-        eff_motors, total_thrust = self.get_effective_motor_thrusts()
-        output.append('\033[1;33m[4. 各軸馬達輸出與動力遙測 (Motor Dynamics - Smooth Output)]\033[0m')
-        motor_names = [
-            ('M0 [前左 FL]', eff_motors[0]),
-            ('M1 [後左 RL]', eff_motors[1]),
-            ('M2 [後右 RR]', eff_motors[2]),
-            ('M3 [前右 FR]', eff_motors[3]),
-        ]
-
-        for name, t in motor_names:
-            rpm = self.calc_rpm(t)
-            bar = self.progress_bar(
-                t, max_val=max(3.5, self.learned_hover_thrust * 0.5), length=16
-            )
+        if self.rc_stick_mode or (self.has_pwms and not self.has_motors):
+            output.append('\033[1;33m[4. 實機 H7V1 四軸混控輸出 (SERVO_OUTPUT_RAW / BetaFlight-X)]\033[0m')
+            bf_names = [
+                ('M1 [後右 RR | CW ]', self.motor_pwms[0]),
+                ('M2 [前右 FR | CCW]', self.motor_pwms[1]),
+                ('M3 [後左 RL | CCW]', self.motor_pwms[2]),
+                ('M4 [前左 FL | CW ]', self.motor_pwms[3]),
+            ]
+            for name, pwm in bf_names:
+                bar = self.progress_bar(max(0.0, pwm - 1000.0), max_val=1000.0, length=16)
+                output.append(f'  {name} : \033[1;32m{pwm:6.1f} µs\033[0m  {bar}')
+            avg_pwm = sum(self.motor_pwms) / 4.0
             output.append(
-                f'  {name} : \033[1;32m{t:5.2f} N\033[0m | '
-                f'\033[1;37m{rpm:5d} RPM\033[0m {bar}'
+                f'  四軸平均 PWM : \033[1;32m{avg_pwm:6.1f} µs\033[0m  |  '
+                f'飛控當前模式 : \033[1;36m{self.fc_mode}\033[0m'
             )
+        else:
+            eff_motors, total_thrust = self.get_effective_motor_thrusts()
+            output.append('\033[1;33m[4. 各軸馬達輸出與動力遙測 (Motor Dynamics - Smooth Output)]\033[0m')
+            motor_names = [
+                ('M0 [前左 FL]', eff_motors[0]),
+                ('M1 [後左 RL]', eff_motors[1]),
+                ('M2 [後右 RR]', eff_motors[2]),
+                ('M3 [前右 FR]', eff_motors[3]),
+            ]
 
-        twr = total_thrust / max(1.0, self.learned_hover_thrust) if self.has_odom else 0.0
-        output.append(
-            f'  總推力合計 : \033[1;32m{total_thrust:6.2f} N\033[0m '
-            f'(推重比 TWR: \033[1;33m{twr:4.2f}\033[0m / '
-            f'懸停需 {self.learned_hover_thrust:.2f} N)'
-        )
+            for name, t in motor_names:
+                rpm = self.calc_rpm(t)
+                bar = self.progress_bar(
+                    t, max_val=max(3.5, self.learned_hover_thrust * 0.5), length=16
+                )
+                output.append(
+                    f'  {name} : \033[1;32m{t:5.2f} N\033[0m | '
+                    f'\033[1;37m{rpm:5d} RPM\033[0m {bar}'
+                )
+
+            twr = total_thrust / max(1.0, self.learned_hover_thrust) if self.has_odom else 0.0
+            output.append(
+                f'  總推力合計 : \033[1;32m{total_thrust:6.2f} N\033[0m '
+                f'(推重比 TWR: \033[1;33m{twr:4.2f}\033[0m / '
+                f'懸停需 {self.learned_hover_thrust:.2f} N)'
+            )
         output.append(sub_sep)
 
         # 5. 速度指令與操控指南
-        if self.rth_mode:
-            mode_str = '\033[1;35m🏠 一鍵返航起飛點 (RTH)\033[0m'
-        elif self.landing_mode:
-            mode_str = '\033[1;36m🛬 平滑垂直降落模式 (LANDING)\033[0m'
-        elif self.patrol_mode:
-            mode_str = '\033[1;32m🤖 自主邊界巡航模式\033[0m'
+        if self.rc_stick_mode:
+            mode_str = f'\033[1;36m🕹️ 虛擬 RC 遙控器 ({self.fc_mode})\033[0m'
+            output.append(f'\033[1;33m[5. 🎮 虛擬遙控搖桿與一鍵指南 (當前: {mode_str})]\033[0m')
+            output.append(f'  最新操作動作 : \033[1;32;40m {self.last_key_action} \033[0m')
+            output.append(
+                f'  搖桿 PWM 輸出: Roll(Ch1)=\033[1;36m{self.rc_roll}\033[0m  '
+                f'Pitch(Ch2)=\033[1;36m{self.rc_pitch}\033[0m  '
+                f'Thr(Ch3)=\033[1;33m{self.rc_thr}\033[0m  '
+                f'Yaw(Ch4)=\033[1;36m{self.rc_yaw}\033[0m µs'
+            )
+            output.append(
+                '  \033[1;32m[1/2/3]\033[0m: 切模式(STAB/ALT/LOIT) | '
+                '\033[1;31m[K]\033[0m: 安全解鎖/上鎖 | '
+                '\033[1;33m[R/F]\033[0m: 油門 ±50µs'
+            )
+            output.append(
+                '  \033[1;37m[W/S/A/D]\033[0m: 俯仰/滾轉 ±50µs | '
+                '\033[1;37m[Q/E]\033[0m: 偏航 ±50µs | '
+                '\033[1;36m[Space]\033[0m: 姿態回中 | \033[1;35m[Z]\033[0m: 油門1000'
+            )
         else:
-            mode_str = '\033[1;33m🎮 鍵盤手動速度控制\033[0m'
-        output.append(f'\033[1;33m[5. 🎮 操控狀態與快速鍵一覽 (當前: {mode_str})]\033[0m')
-        output.append(f'  最新操作動作 : \033[1;32;40m {self.last_key_action} \033[0m')
-        output.append(
-            f'  前進/側向指令: Vx={self.target_vx:+.2f} m/s, '
-            f'Vy={self.target_vy:+.2f} m/s | Alt={self.target_z:.1f} m'
-        )
-        output.append(
-            '  \033[1;37m[W/S/A/D]\033[0m: 前後左右速度  |  '
-            '\033[1;37m[R/F]\033[0m: 升降  |  \033[1;37m[Q/E]\033[0m: 偏航轉向'
-        )
-        output.append(
-            '  \033[1;35m[H]\033[0m: 返航(RTH) | \033[1;32m[P]\033[0m: 巡航 | '
-            '\033[1;36m[L]\033[0m: 降落 | \033[1;33m[M]\033[0m: 手動 | '
-            '\033[1;31m[K]\033[0m: 斷電/解鎖 | \033[1;31m[Space]\033[0m: 急停'
-        )
+            if self.rth_mode:
+                mode_str = '\033[1;35m🏠 一鍵返航起飛點 (RTH)\033[0m'
+            elif self.landing_mode:
+                mode_str = '\033[1;36m🛬 平滑垂直降落模式 (LANDING)\033[0m'
+            elif self.patrol_mode:
+                mode_str = '\033[1;32m🤖 自主邊界巡航模式\033[0m'
+            else:
+                mode_str = '\033[1;33m🎮 鍵盤手動速度控制\033[0m'
+            output.append(f'\033[1;33m[5. 🎮 操控狀態與快速鍵一覽 (當前: {mode_str})]\033[0m')
+            output.append(f'  最新操作動作 : \033[1;32;40m {self.last_key_action} \033[0m')
+            output.append(
+                f'  前進/側向指令: Vx={self.target_vx:+.2f} m/s, '
+                f'Vy={self.target_vy:+.2f} m/s | Alt={self.target_z:.1f} m'
+            )
+            output.append(
+                '  \033[1;37m[W/S/A/D]\033[0m: 前後左右速度  |  '
+                '\033[1;37m[R/F]\033[0m: 升降  |  \033[1;37m[Q/E]\033[0m: 偏航轉向'
+            )
+            output.append(
+                '  \033[1;35m[H]\033[0m: 返航(RTH) | \033[1;32m[P]\033[0m: 巡航 | '
+                '\033[1;36m[L]\033[0m: 降落 | \033[1;33m[M]\033[0m: 手動 | '
+                '\033[1;31m[K]\033[0m: 斷電/解鎖 | \033[1;31m[Space]\033[0m: 急停'
+            )
         output.append(sep_line)
 
         sys.stdout.write('\r' + '\n\r'.join(output) + '\r\n')
         sys.stdout.flush()
 
     def cleanup(self):
+        if getattr(self, 'rc_stick_mode', False):
+            try:
+                rc_rel = Int32MultiArray()
+                rc_rel.data = [0, 0, 0, 0, 0, 0, 0, 0]
+                self.rc_pub.publish(rc_rel)
+                arm_msg = Bool()
+                arm_msg.data = False
+                self.arm_pub.publish(arm_msg)
+            except Exception:
+                pass
         termios.tcsetattr(self.fd, termios.TCSADRAIN, self.old_settings)
         sys.stdout.write('\033[0m\r\n遙控與儀表板已安全關閉。\r\n')
         sys.stdout.flush()

@@ -214,6 +214,8 @@ class ArduPilotMavlinkBridge(Node):
             NavSatFix, '/sim_sensor/gps_fix', self.sim_gps_callback, 10)
         self.sim_rng_sub = self.create_subscription(
             Float64, '/sim_sensor/rangefinder', self.sim_rangefinder_callback, 10)
+        self.twin_odom_sub = self.create_subscription(
+            Odometry, '/ardupilot/twin_odom', self._twin_odom_callback, 10)
 
         # 狀態內部變數 (ekf_healthy 初始預設為 False，待收到 EKF_STATUS_REPORT 確認收斂後轉為 True)
         self.mav_conn = None
@@ -233,6 +235,7 @@ class ArduPilotMavlinkBridge(Node):
         self.rangefinder_dist_m = 0.0
         self._waiting_serial_logged = False
         self._last_local_pos_time = 0.0
+        self._last_twin_odom_mono = 0.0
         self._sim_gps_seq = 0
 
         # EKF3 狀態緩存 (ENU 座標系)
@@ -857,6 +860,10 @@ class ArduPilotMavlinkBridge(Node):
             12,    # satellites_visible
         )
 
+    def _twin_odom_callback(self, _msg: Odometry):
+        """偵測數位孿生正在發布虛擬升力/平移位姿，避免重複覆寫 /tf (odom -> base_link)"""
+        self._last_twin_odom_mono = time.monotonic()
+
     def sim_rangefinder_callback(self, msg: Float64):
         """接收 `/sim_sensor/rangefinder` (m) 並透過 MAVLink DISTANCE_SENSOR (向下) 注入實體 H7V1"""
         if not self.enable_sim_rangefinder or not self.connected or self.mav_conn is None:
@@ -1276,18 +1283,19 @@ class ArduPilotMavlinkBridge(Node):
         self.odom_pub.publish(odom)
         self.sitl_odom_pub.publish(odom)
 
-        tf_msg = TransformStamped()
-        tf_msg.header.stamp = now
-        tf_msg.header.frame_id = 'odom'
-        tf_msg.child_frame_id = 'base_link'
-        tf_msg.transform.translation.x = self.enu_x
-        tf_msg.transform.translation.y = self.enu_y
-        tf_msg.transform.translation.z = self.enu_z
-        tf_msg.transform.rotation.w = w
-        tf_msg.transform.rotation.x = x
-        tf_msg.transform.rotation.y = y
-        tf_msg.transform.rotation.z = z
-        self.tf_pub.publish(TFMessage(transforms=[tf_msg]))
+        if (time.monotonic() - self._last_twin_odom_mono) > 1.0:
+            tf_msg = TransformStamped()
+            tf_msg.header.stamp = now
+            tf_msg.header.frame_id = 'odom'
+            tf_msg.child_frame_id = 'base_link'
+            tf_msg.transform.translation.x = self.enu_x
+            tf_msg.transform.translation.y = self.enu_y
+            tf_msg.transform.translation.z = self.enu_z
+            tf_msg.transform.rotation.w = w
+            tf_msg.transform.rotation.x = x
+            tf_msg.transform.rotation.y = y
+            tf_msg.transform.rotation.z = z
+            self.tf_pub.publish(TFMessage(transforms=[tf_msg]))
 
     def publish_imu_raw(self):
         """發布翔大 H7V1 未融合之原始加速度與角速度話題 /imu/data_raw (50Hz)"""

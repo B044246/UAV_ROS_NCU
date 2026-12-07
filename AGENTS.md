@@ -17,7 +17,8 @@
    若需記錄、整理或更新任何架構理論、硬體接線或常見問題，必須依循既有之 `docs/` 分類存放，並同步維護 [`docs/00_index.md`](docs/00_index.md)：
    - **實作與硬體手冊** ➡️ `docs/01_manuals/`（如 ArkLab HJ743 接線、MAVLink 參數檔設定、全棧優化操作手冊）。
    - **答辯會議與速查** ➡️ `docs/02_meeting_and_qa/`（如教授報告重點、口試問答解析、考前速查表、參考論文與源碼映射）。
-   - **環境配置與故障排查** ➡️ `docs/03_troubleshooting/`（如 Docker/WSL2/GPU 渲染黑屏排查）。
+   - **環境配置與故障排查** ➡️ `docs/03_troubleshooting/`（如 Docker/WSL2 死結與系統故障排查）。
+   - **專題核心知識庫與教材地圖** ➡️ `docs/04_knowledge_base/`（五大主題模組：ROS 2 底層通訊與 QoS、飛控數學與混控、8 態 FSM 與 L1 導航、WSL2 雙顯卡加速 SOP、《Mastering ROS 2》16 章對照表）。
    - **控制理論與物理推導** ➡️ `docs/theory_masterclass/`（如四元數旋轉、動力學方程、非線性 `sqrt_controller` 與 PID 濾波）。
    - **自動研發巡檢日誌** ➡️ `docs/autodev_logs/`（每日巡檢日誌，格式依據現有日期命名）。
 
