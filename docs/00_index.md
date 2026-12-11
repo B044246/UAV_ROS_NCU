@@ -47,6 +47,7 @@ docs/
 | 文件名稱 | 核心內容說明 | 適用對象 / 使用時機 |
 | :--- | :--- | :--- |
 | 👨‍🏫 **[professor_presentation.md](./02_meeting_and_qa/professor_presentation.md)** | **【向教授報告答辯全攻略】** 包含 4 大階段串級控制邏輯架構、教授必問經典考題應答要點、10 分鐘口頭報告講稿骨架與投影片設計指引。 | 專題會議前夕、期中期末口試口頭報告 |
+| 📋 **[h7v1_professor_progress_report.md](./02_meeting_and_qa/h7v1_professor_progress_report.md)** | **【教授專題進度彙報：H7V1 實機測試與感測器狀態報告】** 彙整 `SDMODEL H7V1` (`COM3`) 實測數據：BMI270 / BMP280 取樣率與噪聲、BetaFlight-X 無槳混控極性、128MB DataFlash、合成定位 EKF 回應與全棧自動化驗證結果。 | **最新進度彙報**、向教授展示 H7V1 實機與感測器測試成果 |
 | 👥 **[teammate_inquiry_brief.md](./02_meeting_and_qa/teammate_inquiry_brief.md)** | **【組員問題大解密】** 深入解密 ArduPilot 開源套件龐大結構、長時模擬墜機真正原因（混控積分飽和未反饋）、板載感測器（IMU/氣壓計/磁力計）數據流向。 | 組員技術討論、程式碼審查、解答疑難雜症 |
 | ⚡ **[quick_study_cheatsheet.md](./02_meeting_and_qa/quick_study_cheatsheet.md)** | **【10 分鐘考前/答辯速查表】** 精簡提煉控制器數學公式、關鍵參數表格與一問一答速查，去除繁瑣文字，直擊核心重點。 | 上台前 10 分鐘快速複習、考前重點衝刺 |
 | 📚 **[ardupilot_control_references.md](./02_meeting_and_qa/ardupilot_control_references.md)** | **【底層飛控權威資料來源與文獻手冊】** 嚴謹收錄 ArduPilot 官方開源原始碼路徑、官方開發者手冊、Leonard Hall 研討會影音、AIAA 同行評審學術論文，以及與本專案 C++ 代碼之百分之百精確映射。 | 撰寫專題論文、技術報告、答辯溯源引證 |
@@ -138,7 +139,8 @@ docs/
 
 ## 7. 📜 每日自動研發歷史日誌 (`docs/autodev_logs/`)
 
-記錄專案自動巡檢、代碼健康度檢查與歷次開發里程碑日誌（2026-10-23 至 2026-11-28）。
+記錄專案自動巡檢、代碼健康度檢查與歷次開發里程碑日誌（2026-10-23 至 2026-12-01）。
+- 最新實機與全棧檢測報告：**[2026-12-01 H7V1 單板實測與全棧自動化驗證報告](./autodev_logs/2026-12-01_h7v1_bench_and_full_stack_report.md)**
 - 詳見：**[docs/autodev_logs/](./autodev_logs/)**
 
 ---
